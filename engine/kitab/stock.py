@@ -50,6 +50,54 @@ SCENES = [
 # Own pictures were added on purpose, so they win close calls.
 OWN_BONUS = 0.015
 
+# CLIP compares the overall feel of a sentence with a picture, so one strong
+# word ("war") can be drowned out by a religious sentence around it. When a
+# scene's words name one of these subjects, pictures from the matching
+# topics get a clear lead. Some topics are also held back unless named:
+# a mushroom cloud is the atomic bomb, not war in general.
+TOPIC_HINTS = [
+    (r"\b(wars?|warfare|battles?|armies|army|soldiers?|military|invasion|troops|enemy|enemies|weapons?|fought|fighting)\b",
+     {"army tank", "fighter jet", "warship", "military aircraft", "barbed wire"}),
+    (r"\b(atom(ic)?|nuclear|hiroshima|nagasaki|bomb(s|ing|ed)?)\b", {"nuclear explosion"}),
+    (r"\b(kings?|queens?|tsars?|czars?|emperors?|empires?|kingdoms?|government|rulers?|parliament)\b",
+     {"parliament building"}),
+    (r"\b(science|scientists?|scientific|research|experiments?|laborator(y|ies))\b",
+     {"laboratory", "microscope", "telescope", "bacteria microscopy"}),
+    (r"\b(stars?|universe|cosmos|heavens|galax(y|ies)|planets?|astronom\w*)\b",
+     {"galaxy", "night sky stars", "earth from space", "telescope"}),
+    (r"\b(earthquakes?)\b", {"earthquake damage"}),
+    (r"\b(floods?|deluge)\b", {"flood"}),
+    (r"\b(plagues?|diseases?|epidemics?|illness|germs?)\b", {"bacteria microscopy", "microscope"}),
+    (r"\b(hourglass|clocks?|passage of time|time passes|time is running out)\b", {"hourglass", "old clock"}),
+    (r"\b(peace|peaceful)\b", {"white dove", "olive branch"}),
+    (r"\b(books?|knowledge|learning|scholars?|writings?)\b", {"old books", "library books"}),
+    (r"\b(harvest|crops?|farm(ers?|ing)?|bread|hunger|famine)\b", {"wheat field", "bread"}),
+    (r"\b(railways?|trains?)\b", {"steam train"}),
+    (r"\b(ships?|sea|ocean|voyage|sail(ed|ing)?)\b", {"ship at sea", "sea waves", "warship"}),
+]
+HINT_BONUS = 0.04
+TOPIC_REPEAT = 0.012  # per earlier use of the same topic in one video
+ONLY_WHEN_NAMED = {"nuclear explosion"}
+
+
+def _hint_bonus(texts: list[str], pictures: list["Picture"]) -> "np.ndarray":
+    """Per scene, a bonus for pictures whose topic the scene's words name, and
+    a penalty for topics that are only used when named."""
+    import re as _re
+
+    out = np.zeros((len(texts), len(pictures)), np.float32)
+    for r, text in enumerate(texts):
+        named: set[str] = set()
+        for pattern, topics in TOPIC_HINTS:
+            if _re.search(pattern, text, _re.IGNORECASE):
+                named |= topics
+        for c, p in enumerate(pictures):
+            if p.topic in named:
+                out[r, c] += HINT_BONUS
+            elif p.topic in ONLY_WHEN_NAMED:
+                out[r, c] -= 1.0
+    return out
+
 
 @dataclass(frozen=True)
 class Picture:
@@ -63,6 +111,7 @@ class Picture:
     license_url: str = ""
     source: str = ""
     held_back: bool = False
+    topic: str = ""  # the search it came from, e.g. "army tank"; empty for own pictures
 
     @property
     def path(self) -> Path:
@@ -107,7 +156,7 @@ def library(include_held_back: bool = False) -> list[Picture]:
             pid = f"{origin}/{p['file']}"
             if (folder / p["file"]).is_file() and (include_held_back or pid not in held):
                 out.append(Picture(
-                    id=pid, origin=origin, file=p["file"], tags=tuple(p.get("tags", ())),
+                    id=pid, origin=origin, file=p["file"], tags=tuple(p.get("tags", ())), topic=p.get("query", ""),
                     title=p.get("title", ""), creator=p.get("creator", ""), license=p.get("license", ""),
                     license_url=p.get("license_url", ""), source=p.get("source", ""),
                     held_back=pid in held,
@@ -263,17 +312,23 @@ def pick(texts: list[str], context: str, seed: str) -> list[Picture]:
     else:
         scores = _word_scores(texts, pictures)
     scores = scores + np.array([OWN_BONUS if p.origin == "own" else 0.0 for p in pictures], np.float32)
+    scores = scores + _hint_bonus(texts, pictures)
     # A little noise so near-equal pictures take turns across different books.
     scores = scores + np.array([[rng.random() * 0.004 for _ in pictures] for _ in texts], np.float32)
 
     chosen: list[Picture] = []
     used: set[int] = set()
+    topic_uses: dict[str, int] = {}
     for row in scores:
         if len(used) == len(pictures):
             used.clear()
+        # Two war scenes should get a tank and a jet, not two barbed wires.
+        row = row - np.array([TOPIC_REPEAT * topic_uses.get(p.topic, 0) if p.topic else 0.0 for p in pictures], np.float32)
         order = [int(i) for i in np.argsort(row)[::-1] if int(i) not in used]
         used.add(order[0])
         chosen.append(pictures[order[0]])
+        if pictures[order[0]].topic:
+            topic_uses[pictures[order[0]].topic] = topic_uses.get(pictures[order[0]].topic, 0) + 1
     return chosen
 
 

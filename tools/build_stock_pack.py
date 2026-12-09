@@ -219,6 +219,70 @@ EXCLUDE = {
     "ae59ad1d-4f38-4314-946f-d2ca12c4f45a": "Babylonian tablet",
     "2c130d66-b3b1-485d-a0a3-3f6dcb945e2a": "Japanese temple lanterns",
     "1f48565f-6359-4db3-85e3-5edabde72290": "person by tree",
+    # Hand review of the topic pictures, 2026-12-09 (second pass).
+    "77a8baa2-a213-456a-bce3-0b8651edc882": "calligraphy roundel on the wall",
+    "a8eba126-bdc7-4f32-a466-624116a458b1": "chocolate coins with a menorah",
+    "83dab32f-df2b-41d2-a93e-a1553121835d": "coin display with a text card",
+    "e6c29003-bbc4-4766-9629-c4fc7e135472": "shop sign and people",
+    "02d74339-1a01-435f-9bf6-72899223a76d": "small people in the courtyard",
+    "92e93e7f-b133-4a74-81b9-1db17000d487": "coin with a face",
+    "a0415090-3bbb-4e99-b35a-538283dcf1a1": "coins with figures",
+    "670572be-976b-4000-96b3-1678fdfce22d": "watermark",
+    "25deb135-43b1-40c5-921b-a5a898cf5307": "clipart on a fake transparent background",
+    "c0e9285c-2449-4095-ae1f-849325bc1224": "printed plate caption",
+    "dd6965f0-b2f6-46a9-989e-8630e0967b2f": "watermark text",
+    "48a2b9e9-09f3-428a-b876-2a0947329c6b": "carved inscription band",
+    "7fb2e798-ec81-4929-86b5-8fec3ac88a73": "people in the dunes",
+    "a485bf4f-2e0e-4a1f-9f1d-88c7e9a769c4": "botanical print with captions",
+    "95a80c7b-c40a-4d92-b4db-549de72bfc61": "US Air Force lettering",
+    "078f977f-b1d5-4187-9d6f-96644ee0ab69": "clipart on white",
+    "f4e0c8af-5f41-489d-96cc-0205cc21c589": "printed plate caption",
+    "e020b14a-63a7-4301-b035-7fd9c9af70ea": "bag label text",
+    "a475f160-0729-4c5a-9658-df825c5f9bfe": "company name on the plane",
+    "2d0e307c-cb77-4ff2-a3d5-980857455869": "people on the airfield",
+    "2bc9c890-6609-40ec-95a6-2815286c9b43": "printed plate caption",
+    "47092343-4186-43de-99f8-a3c7da7eaf8d": "Alhambra wall calligraphy",
+    "cebde2d9-fd58-4b3c-a1a2-9e35f1c71409": "printed plate caption",
+    "bda55e64-db79-4d37-92f3-3b65fe13a70d": "printed plate caption",
+    "ca05db84-c8d4-4268-8e23-09251b74c5d1": "printed plate caption",
+    "d907f488-5f76-4395-9377-5a2b32a6eca0": "Arabic inscription bands",
+    "78e0aba5-10bf-439d-9520-ac6d7cd7536e": "person and billboard",
+    "df961524-8be3-4dd6-8bcb-b30ed2e83933": "printed plate caption",
+    "4f7dc6ec-9e80-437d-aef8-6d756f52cdde": "person silhouette",
+    "bb102642-154f-4aba-9168-fd13bb647a36": "small people at the base",
+    "48776acd-b9de-448f-8075-b15163dafbd5": "mihrab with Arabic calligraphy",
+    "f3706511-8d02-4bbb-958e-939ecfedf8d8": "museum sign text",
+    "a30bc7bc-984c-4d1a-b3c4-e371b3367883": "lettering on the plane",
+    "3ff59d3a-ae26-41af-b35f-9e879cc9460b": "printed plate caption",
+    "8bb89fc9-30a4-4346-bf47-b6848e0451ef": "printed plate caption",
+    "c5ce1e33-43b0-44c5-a78e-adc0ab33486d": "printed plate caption",
+    "63d16c24-dcbc-46ed-bf97-aea248744b36": "postcard with caption and people",
+    "faa047c0-5da3-4975-8666-a02dc1904b0d": "Arabic inscription and caption",
+    "600f8f19-9137-4395-b7ce-b1b851c60fd7": "museum label text",
+    "036f7e2e-08de-42d6-afff-bf5c439b2573": "clock tower with Arabic writing",
+    "f87d6e3a-1179-47b5-a6a8-6dda7638d067": "person under the sky",
+    "55b83ee9-206d-4f6b-ab5d-5859f08657fe": "clipart on a fake transparent background",
+    "7aa4b476-5f28-4e95-b1ea-e303b4814184": "coin with royal arms text",
+    "422665ff-a900-4667-8e73-e845f084b00d": "building sign text",
+    "5c003d81-70e5-49bc-851b-fe2aed7c70c1": "Alhambra carving with calligraphy",
+    "4a6b46a2-a20d-4f16-b0a1-75f37dafc136": "clipart on a fake transparent background",
+    "d79252a3-529c-4ac3-8a4b-26993df17ad9": "possible person in rubble",
+    "a2983fbf-7686-482e-8f1a-357435d763f2": "thin strip, crops badly",
+    "1e07140c-e7fe-4259-b03f-f0252ad6cbcd": "mihrab inscription",
+    "4325595b-1e3b-46ba-9d99-5da38b6f95b8": "people on the street",
+    # Third pass: copies of removed pictures, and runners-up that came in.
+    "4258b47c-3c57-4f4c-ac08-4e73551acfae": "coins with figures (copy)",
+    "6182aeb3-6a9f-476e-8395-8e4b14fd151e": "clipart tank (copy)",
+    "63890853-c30c-4e12-bb61-16eb97cee260": "clipart tank (copy)",
+    "aa8ef6ce-821f-471b-8d8b-23bca7b3d297": "coin with a figure and script",
+    "32dcd73a-b88b-4015-b521-4af2b16df818": "mihrab with Arabic calligraphy (copy)",
+    "1d8b4c6b-9794-4691-ae3d-9a9f48f6659c": "script band on the facade",
+    "78f82d89-f386-4e52-8e62-d101b82d9d00": "printed plate caption",
+    "cbbb4fee-e23b-4a0c-8ff0-f6390cb416a5": "small sign by the door",
+    "93f0a492-396d-4d4a-9424-aa977c769926": "clipart on white",
+    "120a4453-caf8-49f8-8424-9919aead9f90": "split photo with a white strip",
+    "e026d009-99cd-4b9d-8d10-4a959b278663": "printed plate caption",
+    "502c22e2-ca2d-4ae9-926c-5c4494262cb8": "Arabic calligraphy band around a chandelier",
 }
 UNSUITABLE = [
     "a church", "a christian cross", "a statue", "a sculpture of a person", "a religious icon painting",
@@ -302,6 +366,8 @@ def filter_pack(raw: Path) -> None:
     if build.exists():
         shutil.rmtree(build)
     build.mkdir(parents=True)
+    removed = [i for i, item_id in enumerate(ids) if item_id in EXCLUDE]
+    removed_vecs = vecs[removed] if removed else None
     kept, rejected, kept_vecs = [], [], []
     per_topic: dict[str, int] = {}
     order = np.argsort(bad)  # cleanest first
@@ -313,6 +379,10 @@ def filter_pack(raw: Path) -> None:
             reason = f"topic {topic!r} no longer in the list"
         elif item_id in EXCLUDE:
             reason = f"removed by hand: {EXCLUDE[item_id]}"
+        elif removed_vecs is not None and float(np.max(removed_vecs @ vecs[i])) > 0.93:
+            # The same picture can come back under another search with a new
+            # id; a picture removed by hand stays removed in every copy.
+            reason = "copy of a picture removed by hand"
         elif TITLE_BLOCK.search(m["title"]):
             reason = f"title mentions {TITLE_BLOCK.search(m['title']).group(0)!r}"
         elif bad[i] > 0.18:

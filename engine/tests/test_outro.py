@@ -34,7 +34,13 @@ class Words(unittest.TestCase):
         none = outro.events(0, 3, "", "")
         self.assertEqual(none, [])
         both = outro.events(0, 3, "https://amibookstore.us/products/x", "Follow us.")
-        self.assertEqual([e.style for e in both], ["OutroLabel", "OutroLink", "OutroNote"])
+        # the gold rule, GET IT AT, the site, the rest of the link, the note
+        self.assertEqual([e.style for e in both], ["OutroLabel", "OutroLabel", "OutroSite", "OutroLink", "OutroNote"])
+
+    def test_link_split_keeps_it_exact(self):
+        site, rest = outro.split_link("https://amibookstore.us/products/a-book")
+        self.assertEqual((site, rest), ("amibookstore.us", "/products/a-book"))
+        self.assertEqual(outro.split_link("https://amibookstore.us/"), ("amibookstore.us", ""))
 
 
 class LinkField(unittest.TestCase):

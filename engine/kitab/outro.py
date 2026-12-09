@@ -22,16 +22,17 @@ PAD_AFTER = 0.9      # the outro stays up a little after its last word
 # Where things sit on the outro screen (inside TikTok's safe area), top to
 # bottom: cover, a short gold rule, GET IT AT, the site large, the rest of
 # the link small, then the person's own line from Settings.
-COVER_BOX_W, COVER_BOX_H = 520, 720
+COVER_BOX_W, COVER_BOX_H = 580, 800
 COVER_Y = SAFE_TOP + 20
 RULE_Y = COVER_Y + COVER_BOX_H + 44
-LABEL_Y = RULE_Y + 30
-SITE_Y = LABEL_Y + 50
-SITE_SIZE = 76
-PATH_Y = SITE_Y + 98
-PATH_LINE = 48
-LINK_CHARS = 40      # about what fits across the safe area at the path's size
-RULE_W = 140
+LABEL_Y = RULE_Y + 32
+SITE_Y = LABEL_Y + 56
+SITE_SIZE = 80
+PATH_Y = SITE_Y + 104
+PATH_LINE = 52
+LINK_CHARS = 36      # about what fits across the safe area at the path's size
+LINK_CHARS_SMALL = 46
+RULE_W = 160
 
 # Each line fades in and rises a little, one after another.
 RISE = 22
@@ -132,6 +133,8 @@ def events(start: float, end: float, link: str, note: str) -> list:
     """Caption events drawing the outro's words, positioned on the screen."""
     from .captions import Event
 
+    if not link and not note.strip():
+        return []
     cx = WIDTH // 2
     out = []
     step = 0
@@ -154,9 +157,14 @@ def events(start: float, end: float, link: str, note: str) -> list:
         add("OutroSite", SITE_Y, _ass(site), f"\\fs{size}")
         y = PATH_Y
         if rest:
-            for line in wrap_link(rest):
-                add("OutroLink", y, _ass(line))
-                y += PATH_LINE
+            # A long link drops to a smaller size so it takes at most two
+            # lines and everything stays above TikTok's caption area.
+            lines, size, step_y = wrap_link(rest), "", PATH_LINE
+            if len(lines) > 2:
+                lines, size, step_y = wrap_link(rest, LINK_CHARS_SMALL), "\\fs34", 44
+            for line in lines:
+                add("OutroLink", y, _ass(line), size)
+                y += step_y
         y += 34
     if note.strip():
         add("OutroNote", y, _ass(note.strip()), "\\q0")
