@@ -134,6 +134,8 @@ function selectBook(id) {
   state.selected = book;
   updateOutroNote();
   updateOwnVoice();
+  stopSample();
+  $("voice-play-note").textContent = "";
   for (const item of document.querySelectorAll(".book-item")) {
     item.setAttribute("aria-current", String(item.dataset.id === id));
   }
@@ -236,55 +238,147 @@ async function loadVoices() {
 
 $("voice-select").addEventListener("change", (e) => localStorage.setItem("kc-voice", e.target.value));
 
-// ---------- Compare voices (milestone 9: pick the default by ear) ----------
+// ---------- Hear the voices (a sample of any voice before choosing it) ----------
+
+// One player for every sample, so only one voice speaks at a time.
+const sample = { player: new Audio(), playing: null, button: null, token: 0, paths: {}, bookKey: null };
+
+function sampleBookKey() {
+  return state.selected?.book_id ?? "";
+}
+
+function resetSampleButton() {
+  if (sample.button) {
+    sample.button.textContent = "Play";
+    sample.button.removeAttribute("aria-busy");
+    sample.button.classList.remove("is-playing");
+  }
+  sample.playing = null;
+  sample.button = null;
+}
+
+function stopSample() {
+  sample.token++;
+  sample.player.pause();
+  resetSampleButton();
+}
+
+sample.player.addEventListener("ended", resetSampleButton);
+
+const voiceLabel = (id) => state.voices?.find((v) => v.id === id)?.label ?? id;
+
+// Plays the voice's sample, making it first if needed. Pressing the same
+// button again stops it.
+async function playSample(id, button, note) {
+  if (sample.playing === id && sample.button === button) return stopSample();
+  stopSample();
+  const token = sample.token;
+  sample.playing = id;
+  sample.button = button;
+  if (sample.bookKey !== sampleBookKey()) {
+    sample.paths = {}; // samples read the open book, so a new book needs new ones
+    sample.bookKey = sampleBookKey();
+  }
+  note.classList.remove("is-error");
+  let path = sample.paths[id];
+  if (!path) {
+    button.textContent = "Making…";
+    button.setAttribute("aria-busy", "true");
+    note.textContent = `Making a sample of ${voiceLabel(id)}. This takes a few seconds the first time.`;
+    try {
+      ({ path } = await engine(["voice-samples"], JSON.stringify({ book_id: sampleBookKey(), voice: id })));
+      sample.paths[id] = path;
+    } catch (err) {
+      if (token !== sample.token) return;
+      resetSampleButton();
+      note.textContent = `The sample could not be made: ${err}`;
+      note.classList.add("is-error");
+      return;
+    }
+    if (token !== sample.token) return; // another Play was pressed meanwhile
+  }
+  button.removeAttribute("aria-busy");
+  button.textContent = "Stop";
+  button.classList.add("is-playing");
+  note.textContent = `Playing ${voiceLabel(id)}.`;
+  sample.player.src = assetUrl(path); // each book's samples have their own folder, so no cache-busting needed
+  sample.player.play().catch((err) => {
+    resetSampleButton();
+    note.textContent = `The sample could not play: ${err.message ?? err}`;
+    note.classList.add("is-error");
+  });
+}
+
+$("voice-play").addEventListener("click", () => playSample($("voice-select").value, $("voice-play"), $("voice-play-note")));
+$("voice-select").addEventListener("change", () => {
+  stopSample();
+  $("voice-play-note").textContent = "";
+  $("voice-play").hidden = usingOwnVoice();
+});
+
+function chooseVoice(id) {
+  $("voice-select").value = id;
+  localStorage.setItem("kc-voice", id);
+  $("voice-select").dispatchEvent(new Event("change"));
+}
 
 $("compare-voices").addEventListener("click", async () => {
   const dialog = $("voices-dialog");
   const list = $("voices-list");
+  const progress = $("voices-progress");
   list.replaceChildren();
   $("voices-text").textContent = "";
-  $("voices-progress").textContent = "Getting the samples ready. The first time takes about a minute; after that they are kept.";
+  progress.textContent = "Loading the voices…";
+  progress.classList.remove("is-error");
   dialog.showModal();
   let data;
   try {
-    data = await engine(["voice-samples"], JSON.stringify({ book_id: state.selected?.book_id ?? "" }));
+    // Lists which samples already exist; nothing is recorded until Play.
+    data = await engine(["voice-samples"], JSON.stringify({ book_id: sampleBookKey() }));
   } catch (err) {
-    $("voices-progress").textContent = `The samples could not be made: ${err}`;
+    progress.textContent = `The voices could not be loaded: ${err}`;
+    progress.classList.add("is-error");
     return;
   }
-  $("voices-progress").textContent = "";
+  if (sample.bookKey !== sampleBookKey()) sample.bookKey = sampleBookKey();
+  sample.paths = Object.fromEntries(Object.entries(data.samples).filter(([, p]) => p));
+  progress.textContent = "";
   $("voices-text").textContent = `Each voice reads: “${data.text}”`;
+
   const current = $("voice-select").value;
-  for (const s of data.samples) {
-    const audio = el("audio", { controls: true, preload: "none", src: assetUrl(s.path) });
-    audio.setAttribute("aria-label", `${s.label} sample`);
-    // Only one sample plays at a time, so they can be compared cleanly.
-    audio.addEventListener("play", () => {
-      for (const other of list.querySelectorAll("audio")) if (other !== audio) other.pause();
-    });
-    const pick = el("button", { type: "button", className: "btn" });
-    const isCurrent = s.id === current;
-    pick.textContent = isCurrent ? "Your voice" : "Use this voice";
-    pick.disabled = isCurrent;
-    pick.setAttribute("aria-label", isCurrent ? `${s.label} is your voice` : `Use ${s.label} for videos`);
-    pick.addEventListener("click", () => {
-      $("voice-select").value = s.id;
-      localStorage.setItem("kc-voice", s.id);
-      $("voices-progress").textContent = `${s.label} will read your videos from now on.`;
-      for (const b of list.querySelectorAll("button")) {
-        const mine = b === pick;
-        b.disabled = mine;
-        b.textContent = mine ? "Your voice" : "Use this voice";
-        b.closest("li").classList.toggle("is-current", mine);
-      }
-    });
-    list.append(el("li", { className: isCurrent ? "is-current" : "" }, el("span", { className: "voice-name", textContent: s.label }), audio, pick));
+  const groups = {};
+  for (const v of state.voices) (groups[v.group] ??= []).push(v);
+  for (const [group, voices] of Object.entries(groups)) {
+    const ul = el("ul", { className: "voices-group" });
+    for (const v of voices) {
+      const play = el("button", { type: "button", className: "btn play-btn", textContent: "Play" });
+      play.setAttribute("aria-label", `Play ${v.label}`);
+      play.addEventListener("click", () => playSample(v.id, play, progress));
+      const pick = el("button", { type: "button", className: "btn btn-quiet pick-btn" });
+      const mark = (isCurrent) => {
+        pick.textContent = isCurrent ? "Your voice" : "Use this voice";
+        pick.disabled = isCurrent;
+        pick.setAttribute("aria-label", isCurrent ? `${v.label} is your voice` : `Use ${v.label} for videos`);
+        pick.closest("li")?.classList.toggle("is-current", isCurrent);
+      };
+      pick.addEventListener("click", () => {
+        chooseVoice(v.id);
+        for (const li of list.querySelectorAll("li")) li.dispatchEvent(new CustomEvent("voice-chosen", { detail: v.id }));
+        progress.classList.remove("is-error");
+        progress.textContent = `${v.label} will read your videos from now on.`;
+      });
+      const li = el("li", {}, el("span", { className: "voice-name", textContent: v.label }), play, pick);
+      li.addEventListener("voice-chosen", (e) => mark(e.detail === v.id));
+      ul.append(li);
+      mark(v.id === current);
+    }
+    list.append(el("h3", { className: "voices-heading", textContent: VOICE_GROUPS[group] ?? group }), ul);
   }
+  list.querySelector(".is-current .play-btn")?.focus();
 });
-$("voices-close").addEventListener("click", () => {
-  for (const a of $("voices-list").querySelectorAll("audio")) a.pause();
-  $("voices-dialog").close();
-});
+
+$("voices-close").addEventListener("click", () => $("voices-dialog").close());
+$("voices-dialog").addEventListener("close", stopSample);
 
 // ---------- Your own voice (milestone 9: record with a teleprompter) ----------
 
@@ -324,6 +418,7 @@ async function updateOwnVoice() {
   const panel = $("own-voice");
   panel.hidden = !usingOwnVoice() || !state.selected;
   $("compare-voices").hidden = usingOwnVoice();
+  $("voice-play").hidden = usingOwnVoice();
   if (panel.hidden) {
     updateRenderLabel();
     return;

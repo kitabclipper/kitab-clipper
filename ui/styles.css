@@ -276,7 +276,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .lengths input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 .field { display: grid; gap: 6px; margin-bottom: 14px; }
-.field > span { font-weight: 600; font-size: 13px; }
+.field > span, .field > label { font-weight: 600; font-size: 13px; }
 .field em { font-weight: 400; color: var(--ink-soft); font-style: normal; }
 .field input, .field select, .field textarea {
   min-height: 44px;
@@ -495,12 +495,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .compare-voices { margin: -6px 0 14px; }
 .voices-dialog { width: min(680px, calc(100vw - 32px)); }
-.voices-list { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 8px; max-height: calc(100vh - 300px); overflow-y: auto; }
-.voices-list li { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(200px, 1.6fr) auto; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--radius-sm); }
-.voices-list li.is-current { border-color: var(--ink-soft); }
-.voices-list audio { width: 100%; height: 36px; }
-.voice-name { font-weight: 600; font-size: 14px; }
-@media (max-width: 560px) { .voices-list li { grid-template-columns: 1fr auto; } .voices-list audio { grid-column: 1 / -1; } }
+.voices-list { margin: 12px 0; max-height: calc(100vh - 320px); overflow-y: auto; padding-right: 4px; }
+.voices-heading { margin: 14px 0 6px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+.voices-heading:first-child { margin-top: 0; }
+.voices-group { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.voices-group li { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border: 1px solid var(--rule); border-radius: var(--radius-sm); }
+.voices-group li.is-current { border-color: var(--gilt); background: var(--gilt-wash); }
+.voice-row { display: flex; gap: 8px; align-items: stretch; }
+.voice-row select { flex: 1; min-width: 0; }
+.play-btn { min-width: 84px; }
+.play-btn.is-playing { border-color: var(--gilt); color: var(--gilt); }
+.play-btn[aria-busy="true"] { cursor: progress; opacity: 0.85; }
+.voice-play-note { margin: 4px 0 0; min-height: 1.2em; }
+.voice-play-note.is-error, #voices-progress.is-error { color: var(--error-ink); }
+@media (max-width: 560px) { .voices-group li { grid-template-columns: 1fr auto; } .voices-group .pick-btn { grid-column: 1 / -1; } }
 
 /* ---------- Pictures of the book, reading a blurb from a photo, delete ---------- */
 

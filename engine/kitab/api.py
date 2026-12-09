@@ -301,36 +301,66 @@ def cmd_settings_set(payload: dict) -> dict:
     return cmd_settings_get()
 
 
+def _shorten(sentence: str, most: int) -> str:
+    """A long sentence cut to about `most` words, at a comma if there is one
+    past the middle, so a sample stays a few seconds long to make."""
+    words = sentence.split()[:most]
+    for k in range(len(words) - 1, most // 2, -1):
+        if words[k].endswith((",", ";", ":")):
+            return " ".join(words[: k + 1]).rstrip(",;:") + "."
+    # Never end on a small joining word ("to establish the.").
+    small = {"a", "an", "the", "of", "to", "in", "on", "at", "by", "for", "with", "and", "or", "but",
+             "that", "which", "who", "is", "are", "was", "were", "be", "its", "their", "his", "her", "from", "as"}
+    while len(words) > most // 2 and words[-1].lower().strip(",;:") in small:
+        words.pop()
+    # A verb left hanging reads oddly too, so prefer ending after a name or noun.
+    while len(words) > most // 2 and words[-2].lower() in {"to"}:
+        words = words[:-2]
+    return " ".join(words).rstrip(",;:") + "."
+
+
 def cmd_voice_samples(payload: dict) -> dict:
-    """The same lines read by every male candidate, for choosing by ear."""
+    """Short samples of the voices reading the open book, for choosing by ear.
+
+    Without "voice": lists every voice with the sample already made, or null,
+    so nothing is recorded until asked. With "voice": makes that one sample
+    (a few seconds; kept for next time) and returns it.
+    """
     import hashlib
-    from .voice import MALE_CANDIDATES
 
     lines = []
     if payload.get("book_id"):
-        book = load_book(str(payload["book_id"]))
+        book = load_book(str(payload["book_id"]), check_cover=False)
         if book.language == "en" or book.translation:
-            all_lines = split_sentences(book.narration_blurb().value)
-            # About 15 seconds of reading: enough to judge, quick to make 12 times.
-            for line in all_lines:
-                if lines and len(" ".join(lines + [line]).split()) > 45:
+            # About 10 seconds of reading: enough to judge, quick to make.
+            for line in split_sentences(book.narration_blurb().value):
+                if len(line.split()) < 5:
+                    continue  # a heading like "ISLAM & HUMAN RIGHTS" is too short to judge a voice by
+                if lines and len(" ".join(lines + [line]).split()) > 28:
                     break
                 lines.append(line)
+            if lines and len(lines[0].split()) > 28:
+                lines = [_shorten(lines[0], 26)]
     if not lines:
         lines = ["Every book carries a voice of its own.", "This one asks a question that has stayed with readers for a century."]
     key = hashlib.sha1(" | ".join(lines).encode("utf-8")).hexdigest()[:12]
     out_dir = paths.DATA / "voice-samples" / key
-    from . import plugin_voice
 
-    candidates = {**MALE_CANDIDATES, **{v["id"]: v["label"] for v in plugin_voice.available()}}
-    samples = []
-    for i, (spec, label) in enumerate(candidates.items(), 1):
-        wav = out_dir / (spec.replace(":", "-").replace("+", "_") + ".wav")
+    def wav_for(spec: str) -> Path:
+        return out_dir / (spec.replace(":", "-").replace("+", "_") + ".wav")
+
+    text = " ".join(lines)
+    if payload.get("voice"):
+        spec = str(payload["voice"])
+        known = {v["id"] for v in cmd_voices()}
+        if spec not in known:
+            raise ValueError(f"There is no voice named {spec!r}.")
+        wav = wav_for(spec)
         if not wav.exists():
-            _emit({"progress": f"Reading with voice {i} of {len(candidates)}: {label}"})
             make_voice(spec).speak(lines, wav)
-        samples.append({"id": spec, "label": label, "path": str(wav)})
-    return {"text": " ".join(lines), "samples": samples}
+        return {"text": text, "id": spec, "path": str(wav)}
+    return {"text": text, "samples": {v["id"]: (str(wav_for(v["id"])) if wav_for(v["id"]).exists() else None)
+                                       for v in cmd_voices()}}
 
 
 def make_voice(spec: str):

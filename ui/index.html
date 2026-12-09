@@ -139,11 +139,15 @@
             </label>
             <p class="fine-print layout-note" id="outro-note"></p>
 
-            <label class="field">
-              <span>Voice</span>
-              <select id="voice-select" disabled><option>Loading voices…</option></select>
-            </label>
-            <button type="button" class="btn btn-quiet compare-voices" id="compare-voices">Compare voices</button>
+            <div class="field">
+              <label for="voice-select">Voice</label>
+              <div class="voice-row">
+                <select id="voice-select" disabled><option>Loading voices…</option></select>
+                <button type="button" class="btn play-btn" id="voice-play" aria-label="Play a sample of this voice">Play</button>
+              </div>
+              <p class="fine-print voice-play-note" id="voice-play-note" role="status" aria-live="polite"></p>
+            </div>
+            <button type="button" class="btn btn-quiet compare-voices" id="compare-voices">Hear all the voices</button>
 
             <div class="own-voice" id="own-voice" hidden>
               <p class="own-voice-status" id="own-voice-status" role="status"></p>
@@ -319,11 +323,11 @@
   </dialog>
 
   <dialog class="add-dialog voices-dialog" id="voices-dialog" aria-labelledby="voices-heading">
-    <h2 id="voices-heading">Compare voices</h2>
-    <p class="fine-print">Play each one and choose the voice that sounds most like a person reading to you. Blends mix two voices, which often softens the machine sound.</p>
+    <h2 id="voices-heading">Hear the voices</h2>
+    <p class="fine-print">Press Play to hear a voice read the open book, then choose the one that sounds most like a person reading to you. A sample takes a few seconds to make the first time and plays at once after that. Blends mix two voices, which often softens the machine sound.</p>
     <p class="fine-print" id="voices-text"></p>
     <p class="progress" id="voices-progress" role="status" aria-live="polite"></p>
-    <ul class="voices-list" id="voices-list"></ul>
+    <div class="voices-list" id="voices-list"></div>
     <div class="dialog-actions"><button type="button" class="btn" id="voices-close">Done</button></div>
   </dialog>
 
