@@ -1,0 +1,172 @@
+# Kitab Clipper: Build Plan
+
+Internal, private project. No GitHub. Every build is delivered as a portable zip.
+
+## 1. What it does
+Takes a book from amibookstore.us (or entered by hand), and makes a vertical TikTok video of **30, 45 or 60 seconds**. The voice reads the **title, author, page count and the store's own blurb** (trimmed, never rewritten) over the **untouched cover** and matching stock images, with word-by-word captions. Built for one person working from a laptop while traveling, so it is offline-first.
+
+## 2. Target machines
+| Build | Devices |
+|---|---|
+| Windows ARM64 | Snapdragon Surfaces (Pro 11, Laptop 7, 2025 Pro/Laptop) |
+| Windows x64 | Intel Surfaces (Pro 9/10, Laptop 5/6) and the AMD RX 7600 XT desktop |
+
+Everything runs on the processor. No graphics card required.
+
+## 3. Stack
+- **UI:** Tauri desktop window (milestone 3)
+- **Engine:** Python, bundled inside the app folder
+- **Video:** FFmpeg, 1080x1920, 30 fps, H.264 + AAC
+- **Storage:** `data\` folder next to the app (library, settings, keys, renders)
+
+## 4. Getting book info
+- **Store window (built):** amibookstore.us blocks programs that fetch its pages (HTTP 429), but a real browser visit works. "Get from the store" opens the store in a window inside the app (Edge WebView2). On a book page a "Use this book in Kitab Clipper" button reads the page's own product data (schema.org Product/Book: title, description with paragraph breaks, author and language on newer pages, cover link; Language and ISBN lines as a fallback). One page, when clicked; never crawls.
+  - The store page gets no app permissions. It talks to the app only by navigating to `https://kitab-clipper.invalid/...`, which the app intercepts and cancels; book data is accepted only with a one-time code. Links outside the store open in the normal browser.
+  - The cover is downloaded from the store's image server with resize options removed, so it is the file as uploaded (checked: byte-identical), and verified as a real image.
+  - Everything lands in the Add form for review. Unchanged fields are labelled "from the store"; the history keeps the store link and ISBN. Picking a book already in the library warns first (same store link or ISBN).
+  - The store does not list page counts, and authors only on newer pages (sometimes in Urdu script: the form asks for English letters).
+  - A Shopify Storefront API token would still be the tidier route if store admin access is ever available.
+  - Only merchant-written text is used, never Shopify's AI-"inferred" catalog descriptions.
+- **By hand:** title, author, pages, blurb, cover file.
+- **Google Books fallback** for missing fields, with a visible warning naming each field that came from Google.
+
+## 5. Never-change-the-book rules
+- Cover is copied byte for byte and fingerprinted (SHA-256). The engine refuses to render if it changed.
+- Cover is only scaled whole. Blur and darkening apply to a separate background copy only.
+- Title, author, pages, blurb are locked records. Every value carries its source (`store`, `manual`, `google`, `translated`).
+- Blurb is trimmed by dropping whole sentences from the end. The splitter verifies it never alters a character.
+- AI voice never reads scripture. Only title, author, description.
+
+## 6. Script and lengths
+`<Title>, by <Author>. <N> pages.` then the trimmed blurb.
+
+| Length | Total words (about 2.5/s) |
+|---|---|
+| 30 s | ~70 |
+| 45 s | ~108 |
+| 60 s | ~146 |
+
+The real audio is measured. If it runs long, another trailing sentence is dropped. If even the first sentence does not fit, the app suggests a longer length.
+
+## 7. Languages and translation
+| Book | Output |
+|---|---|
+| English | English video |
+| Spanish | Spanish, English (translated), or both |
+| Urdu / Arabic | English video (translated) + optional native video with a recorded voice |
+
+- Use the store's own English text first.
+- Otherwise **Google Cloud Translation** (official API) when the book is added, cached locally, with a glossary for religious terms and names.
+- Offline fallback: **Opus-MT**, marked as a draft.
+- Side-by-side review must be approved before rendering.
+- Video shows a small "Translated from Urdu" tag.
+
+## 8. Voices
+| Voice | Where | Languages | Role |
+|---|---|---|---|
+| Kokoro (int8, ~90 MB) | Offline | English, Spanish | Default |
+| Deepgram Aura-2 | Online | English, Spanish, more | Premium, saves battery |
+| Record your own | Offline | Any, incl. Urdu/Arabic | Main path for native-language videos |
+| Plug-in slot | | | Qwen3-TTS / Chatterbox / future Urdu models |
+
+Measured on the Ryzen 5 5600X: about 5 s of speech generated in 4 s (first call, includes warm-up).
+
+## 9. Captions
+Word-by-word, inside TikTok's safe area (x 90 to 910, y 220 to 1480). Caption text is always the script's own words.
+
+**Timing (built):** each sentence is voiced separately, so sentence start/end times are exact; times inside a sentence are spread by word length plus Kokoro's comma and full-stop pauses. No extra download. Optional upgrade later: faster-whisper or Deepgram alignment for tighter word timing.
+
+**Look:** Georgia bold (book serif, present on every Windows install), white with black outline, one gold accent (#F2C14E) for the spoken word and the title card. Title card shows the stored title and author while the title line is spoken.
+
+RTL Urdu/Arabic captions with bundled Noto Naskh / Nastaliq fonts come in milestone 7.
+
+## 10. Stock images
+- Built-in pack: 150 to 300 CC0 / public-domain portrait images, tagged at build time.
+- Add-your-own folders, tagged locally with CLIP while plugged in.
+- Stock images can zoom, pan and crop. The cover only ever gets a whole-picture zoom that never crops (milestone 8).
+
+## 11. Screens
+Library, Add book, Book review, Video setup, Preview and render, Settings.
+
+## 12. Travel workflow
+Online: add books (info, covers, translations cached). Offline: review, voice, render. Online again: optional Deepgram re-voice, export.
+
+## 13. Accounts and keys
+- Google Cloud (one key): Books + Translate
+- Deepgram: optional
+
+## 14. Portable delivery
+```
+KitabClipper-<ver>-arm64.zip / KitabClipper-<ver>-x64.zip
+KitabClipper\
+  KitabClipper.exe
+  engine\   models\   stock\   vendor\ffmpeg\
+  data\     (user library, settings, keys, renders)
+```
+Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` across. Unsigned, so Windows shows "unknown publisher" the first time.
+
+## 15. Milestones
+1. **Core engine** (done): locked book record, manual add, sentence trimming, Kokoro voice, FFmpeg cover video
+2. **Rules and lengths** (done): word-by-word captions, title card, safe areas, 30/45/60 s, post-render checks (cover fingerprint, captions match script, video length), unit tests in `engine/tests`
+3. **Desktop app** (done, first version): Tauri window running the Python engine via `python -m kitab.api` (JSON lines, live progress). Screens: library list, book view with locked details and source labels, "what will be read" preview, length + voice, render with progress, video player, Show in folder, Add a book dialog with validation. Calm library look (paper, ink, oxblood, one gilt accent; Georgia headings, Segoe UI controls), light default with dark toggle, all text pairs pass WCAG AA, keyboard and narrow-window layouts checked. Placeholder "KC" icon until a real logo exists.
+4. **Google, translation, editing, honorifics** (done, needs a real Google key to try live):
+   - Settings: Google Cloud API key (stored in `data\settings.json`, never shown back, only its last 4 characters) and a translation glossary ("original = English" lines).
+   - Google Books lookup fills only empty fields, only when picked, and labels them "from Google Books".
+   - Books have a language (English, Urdu, Arabic, Persian, Bengali, Hindi, Spanish, French, German, Portuguese, Russian, Turkish, Indonesian, Swahili). Non-English books need an English translation (Google, HTML mode, glossary terms and honorifics wrapped in `notranslate`), reviewed side by side, corrected and approved before a video can be made. Videos carry a "Translated from Urdu" label.
+   - Edit details: every field, language and cover can be changed by hand. Each change is saved in the book's history with the old value; changing title, blurb or language clears the translation; videos made before an edit are marked as out of date. A cover damaged on disk can be repaired with Replace cover.
+   - Honorifics (`engine/kitab/honorifics.py`): ﷺ and the other signs, (sa) (as) (ra) (rh) (aba) and dotted R.A. style forms, bare PBUH / SAW / SWT. Captions show them as written; the voice says the English meaning set in `SPOKEN`, set off with commas mid-sentence. (as), (ra) and (rh) pick him, her or them from the words just before (women's names and titles, "Companions", "X and Y"), defaulting to him. Dotted forms never end a sentence.
+   - Blank lines in a blurb always end a sentence, so heading lines without a full stop stay short.
+5. **Stock pictures** (done):
+   - Three looks per video: Cover only (as before), Behind the cover (cover big and still, slowly moving stock pictures behind it) and Full scenes (title on the full cover, full-screen pictures with a small cover inset, full cover at the end). One picture per blurb sentence, long sentences split, short ones merged, 0.35 s crossfades.
+   - Only stock pictures move or get cropped. The cover is always placed whole.
+   - CLIP (Xenova/clip-vit-base-patch32, quantised ONNX, 154 MB in `vendor\clip`) runs offline: matches each scene's sentence to a picture (blended with the whole blurb so the mood holds), tags your own pictures, and screens the pack.
+   - Built-in pack (`stock\pack`): CC0 / public domain only, from Openverse, built by `tools\build_stock_pack.py`, which records title, creator, licence and source for every picture. Pictures with people, other faiths' religious images, statues, text-heavy images and near duplicates are dropped automatically (checking the visible 9:16 crop in three pieces so small figures are caught) and by hand review (list in the script).
+   - **Rule: nothing relating to prophets or people**, to avoid any controversy. No people (even small figures), no portraits, no name roundels of any person, no shrines or tombs of prophets, imams or saints, no documents tied to a named person. Enforced three ways: CLIP labels, a title check (prophet, shrine, tomb, imam, hazrat, imambara and similar), and hand review. Shrines are left to the title check and hand review because to CLIP a domed tomb and an ordinary mosque look the same.
+   - **Rule: no Arabic writing** (calligraphy, manuscripts, inscription bands, signs). The calligraphy and manuscript topics are gone, CLIP labels and the title check catch most of it, and hand review the rest.
+   - **Pictures follow what the book talks about**: topics for war (jets, warships, tanks, ruins), peace, science, space, disasters, money, justice, time, travel, industry, farming, birds and prayer, so a sentence about the World War can show a jet. Jets and tanks pass; only hand weapons count as unsuitable.
+   - The builder makes the new pack in `stock\pack.new` and swaps it in only when complete, so a failed run never leaves a half-empty pack.
+   - Your review in the app: Pictures, Built in, open any picture for a large view (whole picture and the tall part a video shows), its title, creator, licence and source, and **Hold back from videos** / **Use in videos again**. Previous and Next, arrow keys, Escape back to the same spot in the grid. Held-back pictures stay listed, faded and labelled, and are never used; the list is `data\stock\held-back.json`, the pack files are never changed.
+   - Your own pictures (Pictures screen): copied in byte for byte, tagged automatically, tags editable, removable, preferred when they fit equally well.
+   - Every video with stock pictures gets a credits.txt with each picture's licence and source.
+6. **Approved titles** (done): the TASNIF style guide's Appendix B (80 of the Promised Messiah's (as) books; rows 3 to 13 and row 2's English title are missing from the copy supplied) is in `engine\kitab\data\tasnif_titles.json`, read from the PDF by text position so the marked letters (ā, ḥ, ṣ) survive.
+   - Add and Edit forms: when the title is one of these books, in any spelling or hyphenation, the approved English title is offered with "Use this title" and Undo. Never applied by itself. A title taken this way is noted in its source ("approved English title for …").
+   - Translation: the transliterated titles are glossary terms (your own glossary lines win), and a translated title that names one of these books becomes its approved English title, still reviewed before approval.
+   - Voice: marked letters are read as plain letters (Ḥaqīqatul-Waḥī as Haqiqatul-Wahi, Qur’ān as Quran); before this the voice spelled out character codes. Captions keep the marks. English apostrophes (Noah’s, don’t) stay.
+7. **Every picture from the store, and blurb from a photo** (done 2026-12-09):
+   - The store window reads every picture of the book in the store's order (Shopify's own list at the page address plus ".js"), up to 12, and Kitab Clipper downloads them all, untouched, four at a time (8 pictures in under a second).
+   - The Add form shows them all under "Pictures of the book": pick which is the cover (the first, unless you choose another), tick which to keep for videos. Edit details shows the book's pictures too: untick to remove, or "Add pictures of the book" for your own photos of the back cover or inside pages. Each is copied byte for byte with a fingerprint, like the cover, and listed under the cover on the book's page.
+   - In videos they come before any stock picture and are only ever scaled as a whole: in Full scenes in the cover's place over a blurred copy of themselves; in Behind the cover the front cover steps aside for that scene (never during the title). A picture changed outside the app is skipped.
+   - Blurb from a photo: "Read blurb" on any picture of the book, or "Read from a photo" for any photo or screenshot. Windows' built-in text recognition, offline, no download, about 1 second. Small pictures are read from a doubled grey copy; the title and web addresses are left out; raised honorifics that Windows joins to the name ("Messiahas") get their brackets back. The text goes into the form with a "check every word" note and Undo, and the book records the blurb as "read from a photo" (or "then corrected by hand").
+   - Results: a flat printed back cover (Signs of the Living God) reads word for word; a photo of a shiny book (Barahin-e-Ahmadiyya V) reads with errors to correct.
+   - Not done: Tesseract fallback (needs a download). Arabic needs the Arabic language pack in Windows Settings, Time and language; Windows has no Urdu text recognition, so Urdu would need Tesseract.
+   - Also: **Delete book** (in Edit details). The book and its videos move to `data\deleted`, and Undo appears straight away.
+   - Running well on a laptop: the voice list no longer loads the 92 MB voice model (1.35 s down to about 0.3 s at every start); Compare voices loads the model once, not 12 times; picture grids show small previews (the pack ships them, your own get one on first view) instead of decoding 160 full-size photos; the library list checks the book's pictures by size and leaves the full fingerprint check to video time.
+8. **Ken Burns and outros** (done 2026-12-09):
+   - Ken Burns on every look, including Cover only: a slow zoom and drift. On the cover it stays a whole-picture zoom that never crops (the cover starts smaller than the frame and grows, always fully visible), so the never-change-the-book rule holds. Stock and the book's own pictures can zoom and pan freely. Strength choosable: Off, Gentle, Strong.
+   - Outro at the end of every video (can be switched off per video): the cover, "Get it at" and the book's store link exactly as given to Kitab Clipper, read out as "available at amibookstore dot u s" so the full link is not spelled aloud.
+   - Settings gets "Text for every outro" (for example a call to follow, or a line about the Jamaat), shown under the link on all outros and optionally spoken. Empty means no extra line.
+   - Books added by hand can have a store link added in Edit; without one the outro shows only the custom text.
+   - The outro adds about 3 to 4 seconds, taken out of the 30/45/60 s budget so videos stay the chosen length.
+    - Built: Movement (Still, Gentle, Strong) and "End with an outro" on the book screen, remembered between runs, with a note saying what the outro will show for the open book. The cover and the book's own pictures grow from 93% (Gentle) or 85% (Strong) of their box and are never cropped; stock pictures zoom to 108% or 118% while they drift. Every look now renders through one path. The outro is recorded first and its seconds are kept out of the blurb's budget; long links wrap after a "/" and never mid-word unless one part is too long.
+    - Faster on a laptop: the narration is recorded once. A small overshoot is fixed by playing it up to 9% faster with the pitch kept (FFmpeg atempo), with caption timings rescaled to match, instead of recording everything again at a higher speed. When a sentence has to go, the voice reuses the sentences it already recorded. A 30 s render went from about 50 s to 30 to 34 s on the desktop.
+    - Smooth movement (after "too jittery"): FFmpeg's scale/zoompan/crop can only move whole pixels, and x264 skipped the tiny per-frame changes, so slow zooms came out as hops (the cover was frozen on 108 of 118 frames, then jumped). All movement now uses the perspective filter, which places pictures at fractions of a pixel, and x264 runs with no-fast-pskip and deadzone-inter=0. Measured: no frozen frames in any look. Movement toned down a little (Gentle: cover from 95%, stock to 106%; Strong: 90% and 112%). Still pictures are decoded, blurred and fitted once per scene and repeated, and x264 uses veryfast, so a 30 s video now takes 23 to 32 s on the desktop.
+    - If the blurb's first sentence cannot fit beside the outro, the outro is shown without being read out, and as a last resort left off, with a note saying so.
+9. **Most human male voice** (in progress):
+   - Done 2026-12-09: **Compare voices** screen beside the voice list. It reads the first lines of the open book's blurb with 12 male candidates (10 Kokoro voices and 2 blends: Michael and Fenrir, George and Lewis), plays them one at a time, and "Use this voice" makes one the default. Samples are kept in `dataoice-samples`, so only the first opening takes about a minute.
+   - Blends mix two Kokoro voices' style vectors by weight (`am_michael:6+am_fenrir:4`); they work anywhere a voice name does, including in the voice list.
+   - Still to do: Chatterbox (needs a download, about 3 GB with PyTorch), Deepgram Aura-2 (online, needs a key), record-your-own with a teleprompter, the plug-in slot. Word timings straight from the voice need a Kokoro model exported with durations; until then captions use estimated timings.
+   - Shoot-out by ear: the same blurb read by each candidate, played side by side in the app, and you pick the default. Candidates: Kokoro's male voices (am_michael, am_fenrir, am_puck, bm_george, bm_fable), Chatterbox (offline, bigger, more expressive), and Deepgram Aura-2 (online, paid per character). Others can join through the plug-in slot (Qwen3-TTS, future models).
+   - The winner becomes the default; the others stay choosable. If the winner is online-only, Kokoro stays as the offline fallback while traveling.
+   - Also here: record-your-own with a teleprompter, and the plug-in slot.
+10. **Posting to TikTok and YouTube** (planned):
+    - "Post to TikTok" and "Post to YouTube" buttons on a finished video. Each opens the site's own upload page in a window inside the app (like the store window), where you sign in yourself. Kitab Clipper attaches the video and fills in the title, description and hashtags from the book (template editable in Settings). You check it and press Post yourself.
+    - No passwords are stored by Kitab Clipper; the sign-in stays in that window's own browser storage.
+    - Scheduling: a date and time picker in the app, passed to each site's own scheduler (TikTok's web uploader and YouTube Studio both schedule), so the post goes out even if the laptop is off. A "Scheduled" list in the app shows what is queued where.
+    - Fallback if a site changes its upload page and the filling breaks: the video file is shown ready to drag in, and the title and description are copied for pasting. YouTube's official upload API (with scheduling) is a later option; TikTok's posting API needs an app review, so it is not planned.
+11. Native languages: RTL captions, Opus-MT offline
+12. Portable packaging (x64 + ARM64) + update from file
+
+## 16. Open items
+- Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
+- Real app logo (currently a "KC" placeholder)
+- ARM64 FFmpeg and Python builds to source before milestone 12

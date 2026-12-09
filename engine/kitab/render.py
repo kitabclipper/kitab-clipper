@@ -1,0 +1,290 @@
+"""FFmpeg video assembly.
+
+The cover is only ever scaled as a whole image. The background behind it is
+a separate blurred copy, so the cover itself is never cropped, filtered,
+or recoloured.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from . import paths
+
+WIDTH, HEIGHT, FPS = 1080, 1920, 30
+
+# TikTok draws its own UI over the video: the tab header across the top,
+# the like/comment/share column on the right, and the caption and sound
+# name across the bottom. Everything important stays inside this box.
+SAFE_LEFT, SAFE_RIGHT = 90, 910
+SAFE_TOP, SAFE_BOTTOM = 220, 1480
+
+COVER_BOX_W, COVER_BOX_H = 720, 1000
+COVER_Y = SAFE_TOP + 10
+CAPTION_TOP = COVER_Y + COVER_BOX_H + 50
+
+# Windows: stop ffmpeg from flashing a console window when the app runs it.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _run(cmd: list[str], cwd: Path | None = None) -> str:
+    result = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, creationflags=_NO_WINDOW)
+    if result.returncode != 0:
+        raise RuntimeError(f"{Path(cmd[0]).stem} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+# ---------- stock picture layouts ----------
+
+# Stock pictures are prepared a little larger than the frame so they can
+# drift slowly. The cover and the book's own pictures only ever grow whole
+# inside their box (see MOTION below).
+DRIFT = 1.12
+CROSSFADE = 0.35
+INSET_W, INSET_H = 260, 360
+INSET_BORDER = 4
+_DRIFT_PATHS = [(0, 0, 1, 1), (1, 0, 0, 1), (0, 1, 1, 0), (1, 1, 0, 0), (0.5, 0, 0.5, 1), (0.5, 1, 0.5, 0)]
+
+
+def prepare_stock_frame(picture: Path, out: Path) -> Path:
+    """Fill a slightly oversized portrait frame with a stock picture (crop to fit)."""
+    from PIL import Image, ImageOps
+
+    w, h = round(WIDTH * DRIFT), round(HEIGHT * DRIFT)
+    with Image.open(picture) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        ImageOps.fit(im, (w, h), Image.LANCZOS).save(out, "JPEG", quality=92)
+    return out
+
+
+# Ken Burns: how far pictures move. The cover and the book's own pictures
+# start slightly smaller than their box and grow to fill it, so they are
+# always seen whole; stock pictures zoom in while they drift. "off" is still.
+#
+# All movement goes through FFmpeg's perspective filter, which places the
+# picture at fractions of a pixel. scale/zoompan/crop can only move in whole
+# pixels, and a slow zoom made of 1-2 pixel hops looks jittery.
+MOTION = {
+    "off": {"grow_from": 1.0, "zoom_to": 1.0},
+    "gentle": {"grow_from": 0.95, "zoom_to": 1.06},
+    "strong": {"grow_from": 0.90, "zoom_to": 1.12},
+}
+
+
+def _fit_size(picture: Path, box_w: int, box_h: int) -> tuple[int, int]:
+    """The picture's size when scaled whole into the box (even numbers)."""
+    from PIL import Image, ImageOps
+
+    with Image.open(picture) as im:
+        w, h = ImageOps.exif_transpose(im).size if im.format == "JPEG" else im.size
+    r = min(box_w / w, box_h / h)
+    return max(2, int(w * r) // 2 * 2), max(2, int(h * r) // 2 * 2)
+
+
+def _hold(seconds: float) -> str:
+    """Repeat a finished still frame for `seconds`. Inputs are read once as a
+    single picture, so decoding, blurring and fitting happen once per scene
+    instead of 30 times a second; only the movement runs on every frame."""
+    frames = max(1, round(seconds * FPS))
+    return f"loop=loop={frames - 1}:size=1:start=0,setpts=N/{FPS}/TB"
+
+
+def _progress(seconds: float) -> str:
+    """0 at the first frame, 1 at the end of the scene, as a perspective expression."""
+    return f"min(in/{max(1, round(seconds * FPS))},1)"
+
+
+def _window(fraction: str, left: str, top: str) -> str:
+    """perspective options showing one rectangle of the frame, scaled to fill it.
+    `fraction` is the rectangle's size relative to the frame; `left`/`top` its
+    corner as a share of the room left over."""
+    x0 = f"W*(1-{fraction})*({left})"
+    y0 = f"H*(1-{fraction})*({top})"
+    x1 = f"{x0}+W*{fraction}"
+    y1 = f"{y0}+H*{fraction}"
+    return (f"perspective=x0='{x0}':y0='{y0}':x1='{x1}':y1='{y0}':x2='{x0}':y2='{y1}':x3='{x1}':y3='{y1}'"
+            ":sense=source:interpolation=linear:eval=frame")
+
+
+def _grow(src: str, picture: Path, box_w: int, box_h: int, seconds: float, grow_from: float, out: str) -> str:
+    """The picture whole in a transparent box-sized layer, growing from
+    `grow_from` of its full size to all of it over `seconds`. Never larger
+    than the box, so never cropped.
+
+    The picture is drawn at full size on a canvas 1/grow_from times the box,
+    and the view closes in on it: at the end it is shown pixel for pixel."""
+    fw, fh = _fit_size(picture, box_w, box_h)
+    if grow_from >= 1.0:
+        return (f"[{src}]scale={fw}:{fh}:flags=lanczos,format=yuva444p,"
+                f"pad={box_w}:{box_h}:(ow-iw)/2:(oh-ih)/2:color=black@0,{_hold(seconds)}[{out}]")
+    cw = int(box_w / grow_from) // 2 * 2
+    ch = int(box_h / grow_from) // 2 * 2
+    p = _progress(seconds)
+    fraction = f"(1-{1 - grow_from:.4f}*{p})"
+    return (f"[{src}]scale={fw}:{fh}:flags=lanczos,format=yuva444p,"
+            f"pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2:color=black@0,{_hold(seconds)},"
+            + _window(fraction, "0.5", "0.5")
+            + f",scale={box_w}:{box_h}:flags=bicubic[{out}]")
+
+
+SHADOW_PAD = 90  # room around the cover for its soft shadow to fade out
+
+
+def _book_page(i: int, picture: Path, seconds: float, motion: dict, box=(COVER_BOX_W, COVER_BOX_H),
+               top: int = COVER_Y, end_screen: bool = False) -> str:
+    """The cover, or another picture of the book, shown whole in a box over a
+    blurred copy of itself.
+
+    The end screen (outro) gets a darker background with a vignette, so the
+    gold and white text reads clearly, and a soft shadow under the cover so it
+    sits above the page. The shadow is its own layer drawn behind the cover;
+    the cover itself is untouched."""
+    bw, bh = box
+    x0 = (WIDTH - bw) // 2
+    if not end_screen:
+        return (
+            f"[{i}:v]split[a{i}][b{i}];"
+            f"[a{i}]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},"
+            f"gblur=sigma=40,eq=brightness=-0.22,{_hold(seconds)}[bg{i}];"
+            + _grow(f"b{i}", picture, bw, bh, seconds, motion["grow_from"], f"fg{i}") + ";"
+            f"[bg{i}][fg{i}]overlay=x={x0}:y={top}"
+        )
+    fw, fh = _fit_size(picture, bw, bh)
+    pad = SHADOW_PAD
+    return (
+        f"[{i}:v]split[a{i}][b{i}];"
+        f"[a{i}]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},"
+        f"gblur=sigma=48,eq=brightness=-0.34:saturation=0.8,vignette=angle=PI/3.2,{_hold(seconds)}[bg{i}];"
+        f"color=c=black@0.62:s={fw}x{fh}:r={FPS}:d={1 / FPS:.4f},format=yuva444p,"
+        f"pad={fw + 2 * pad}:{fh + 2 * pad}:{pad}:{pad}:color=black@0,gblur=sigma=24,{_hold(seconds)}[sh{i}];"
+        + _grow(f"b{i}", picture, bw, bh, seconds, motion["grow_from"], f"fg{i}") + ";"
+        f"[bg{i}][sh{i}]overlay=x={x0 + (bw - fw) // 2 - pad}:y={top + (bh - fh) // 2 - pad + 22}[bs{i}];"
+        f"[bs{i}][fg{i}]overlay=x={x0}:y={top}"
+    )
+
+
+def _stock(i: int, seconds: float, drift: int, dim: str, motion: dict) -> str:
+    """A stock picture (prepared DRIFT times the screen size) drifting across
+    and slowly zooming in; perfectly still when movement is off."""
+    if motion["zoom_to"] <= 1.0:
+        return f"[{i}:v]crop={WIDTH}:{HEIGHT},{dim},{_hold(seconds)}"
+    x0, y0, x1, y1 = _DRIFT_PATHS[drift % len(_DRIFT_PATHS)]
+    p = _progress(seconds)
+    fraction = f"(1/({DRIFT}*(1+{motion['zoom_to'] - 1:.4f}*{p})))"
+    # The dimming is done once, before the still is repeated and moved.
+    return (f"[{i}:v]{dim},{_hold(seconds)}," + _window(fraction, f"{x0}+({x1 - x0})*{p}", f"{y0}+({y1 - y0})*{p}")
+            + f",scale={WIDTH}:{HEIGHT}:flags=bicubic")
+
+
+def render_stock_video(
+    cover: Path,
+    segments: list,  # scenes.Segment, with .kind/.start/.end
+    frames: list[Path | None],  # prepared stock frame per segment, None for cover segments
+    layout: str,
+    narration_wav: Path,
+    captions_ass: Path,
+    duration: float,
+    out_mp4: Path,
+    whole: list[bool] | None = None,  # True where the frame is one of the book's own pictures
+    motion: str = "off",
+) -> Path:
+    """Every look: cover only, behind the cover, full scenes, with an outro
+    scene at the end when the segments include one."""
+    from . import outro
+
+    move = MOTION[motion]
+    whole = whole or [False] * len(segments)
+    work = captions_ass.parent
+    inputs: list[str] = []
+    parts: list[str] = []
+
+    def add_input(path: Path, seconds: float) -> int:
+        # One still picture; the filters repeat it for `seconds` (see _hold).
+        inputs.extend(["-i", str(path.resolve())])
+        return len(inputs) // 2 - 1
+
+    last = len(segments) - 1
+    for k, (seg, frame) in enumerate(zip(segments, frames)):
+        # Every scene but the last runs on by one crossfade so they overlap.
+        seconds = (seg.end - seg.start) + (CROSSFADE if k < last else 0.0)
+        if seg.kind == "outro":
+            i = add_input(cover, seconds)
+            gentle = {"grow_from": max(move["grow_from"], 0.95)}
+            chain = _book_page(i, cover, seconds, gentle, (outro.COVER_BOX_W, outro.COVER_BOX_H), outro.COVER_Y, end_screen=True)
+        elif seg.kind == "cover":
+            i = add_input(cover, seconds)
+            chain = _book_page(i, cover, seconds, move)
+        elif whole[k]:
+            # The book's own picture, shown whole; no cover inset over it.
+            i = add_input(frame, seconds)
+            chain = _book_page(i, frame, seconds, move)
+        elif layout == "behind":
+            i = add_input(frame, seconds)
+            chain = _stock(i, seconds, k, "gblur=sigma=3,eq=brightness=-0.24:saturation=0.85", move)
+        else:
+            i = add_input(frame, seconds)
+            c = add_input(cover, seconds)
+            parts.append(
+                f"[{c}:v]scale={INSET_W}:{INSET_H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad=iw+{2 * INSET_BORDER}:ih+{2 * INSET_BORDER}:{INSET_BORDER}:{INSET_BORDER}:color=white@0.9,{_hold(seconds)}[in{k}]"
+            )
+            parts.append(_stock(i, seconds, k, "eq=brightness=-0.08", move) + f"[raw{k}]")
+            chain = f"[raw{k}][in{k}]overlay=x={SAFE_LEFT}:y={SAFE_TOP}"
+        parts.append(f"{chain},fps={FPS},format=yuv420p,setsar=1,settb=AVTB[s{k}]")
+
+    current = "s0"
+    for k in range(1, len(segments)):
+        parts.append(
+            f"[{current}][s{k}]xfade=transition=fade:duration={CROSSFADE}:offset={segments[k - 1].end:.3f}[x{k}]"
+        )
+        current = f"x{k}"
+
+    audio = len(inputs) // 2
+    if layout == "behind":
+        main_end = next((seg.start for seg in segments if seg.kind == "outro"), duration)
+        c = add_input(cover, main_end + 0.5)
+        cover_x = (WIDTH - COVER_BOX_W) // 2
+        parts.append(_grow(f"{c}:v", cover, COVER_BOX_W, COVER_BOX_H, main_end + 0.5, move["grow_from"], "fgall"))
+        # The front cover steps aside while one of the book's own pictures (or
+        # the outro, which has its own cover) is on screen, swapping halfway
+        # through each crossfade.
+        half = CROSSFADE / 2
+        gaps = [f"between(t,{seg.start + half:.3f},{seg.end + half:.3f})"
+                for seg, w in zip(segments, whole) if w or seg.kind == "outro"]
+        enable = f":enable='not({'+'.join(gaps)})'" if gaps else ""
+        parts.append(
+            f"[{current}][fgall]overlay=x={cover_x}:y={COVER_Y}:eof_action=pass{enable}[withcover]"
+        )
+        current = "withcover"
+        audio += 1
+    parts.append(f"[{current}]subtitles={captions_ass.name},format=yuv420p[v]")
+
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    _run(
+        [
+            str(paths.FFMPEG), "-y", "-hide_banner", "-loglevel", "error",
+            *inputs,
+            "-i", str(narration_wav.resolve()),
+            "-filter_complex", ";".join(parts),
+            "-map", "[v]", "-map", f"{audio}:a",
+            "-t", f"{duration:.2f}",
+            # veryfast: quick on a laptop, and TikTok re-encodes anyway. The two
+            # x264 options stop it skipping the tiny per-frame changes of a slow
+            # zoom, which otherwise come out as small hops (judder).
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            "-x264-params", "no-fast-pskip=1:deadzone-inter=0", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "160k",
+            "-af", "apad",
+            "-movflags", "+faststart",
+            str(out_mp4.resolve()),
+        ],
+        cwd=work,
+    )
+    return out_mp4
+
+
+def probe_duration(video: Path) -> float:
+    out = _run([str(paths.FFPROBE), "-v", "error", "-show_entries", "format=duration", "-of", "json", str(video)])
+    return float(json.loads(out)["format"]["duration"])

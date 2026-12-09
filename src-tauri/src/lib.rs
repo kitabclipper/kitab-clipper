@@ -1,0 +1,121 @@
+//! Window shell for Kitab Clipper.
+//!
+//! All book and video work happens in the Python engine (`engine/kitab`).
+//! This side finds the portable app folder, runs `python -m kitab.api`,
+//! forwards its progress lines to the window, and returns the final result.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager};
+
+mod store;
+
+/// The app folder is the first parent of the executable that holds the
+/// engine. In development that is the project folder; in the portable zip
+/// it is the folder next to KitabClipper.exe.
+fn app_root() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    exe.ancestors()
+        .find(|dir| dir.join("engine").join("kitab").join("__init__.py").is_file())
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "Could not find the engine folder next to the app.".to_string())
+}
+
+/// Portable builds ship their own Python in `python\`; development uses the venv.
+fn python_exe(root: &Path) -> PathBuf {
+    let bundled = root.join("python").join("python.exe");
+    if bundled.is_file() {
+        bundled
+    } else {
+        root.join(".venv").join("Scripts").join("python.exe")
+    }
+}
+
+fn run_engine(app: &AppHandle, args: Vec<String>, input: Option<String>) -> Result<Value, String> {
+    let root = app_root()?;
+    let mut cmd = Command::new(python_exe(&root));
+    cmd.args(["-X", "utf8", "-m", "kitab.api"])
+        .args(&args)
+        .current_dir(root.join("engine"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = cmd.spawn().map_err(|e| format!("Could not start the engine: {e}"))?;
+
+    if let Some(text) = input {
+        let mut stdin = child.stdin.take().ok_or("engine stdin unavailable")?;
+        stdin.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    drop(child.stdin.take());
+
+    // Drain stderr on its own thread so a chatty engine can never block on a full pipe.
+    let mut stderr = child.stderr.take().ok_or("engine stderr unavailable")?;
+    let stderr_thread = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+
+    let stdout = child.stdout.take().ok_or("engine stdout unavailable")?;
+    let mut last: Option<Value> = None;
+    for line in BufReader::new(stdout).lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
+        match value.get("progress") {
+            Some(stage) => {
+                let _ = app.emit("engine-progress", stage.clone());
+            }
+            None => last = Some(value),
+        }
+    }
+
+    let _ = child.wait();
+    let stderr_text = stderr_thread.join().unwrap_or_default();
+
+    match last {
+        Some(v) if v["ok"] == Value::Bool(true) => Ok(v["data"].clone()),
+        Some(v) => Err(v["error"].as_str().unwrap_or("Unknown engine error").to_string()),
+        None => {
+            let tail: String = stderr_text.lines().rev().take(3).collect::<Vec<_>>().join(" | ");
+            Err(format!("The engine stopped without an answer. {tail}"))
+        }
+    }
+}
+
+#[tauri::command]
+async fn engine(app: AppHandle, args: Vec<String>, input: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || run_engine(&app, args, input))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(store::PendingCapture::default())
+        .setup(|app| {
+            // Covers and rendered videos live in data\. Only that folder is
+            // readable by the window, and only for this run of the app.
+            let root = app_root()?;
+            app.asset_protocol_scope().allow_directory(root.join("data"), true)?;
+            // The built-in stock picture pack, shown in the Pictures screen.
+            app.asset_protocol_scope().allow_directory(root.join("stock"), true)?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![engine, store::open_store])
+        .run(tauri::generate_context!())
+        .expect("error while running Kitab Clipper");
+}

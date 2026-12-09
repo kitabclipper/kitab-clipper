@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kitab Clipper</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="wordmark">Kitab Clipper</h1>
+    <div class="topbar-actions">
+      <button type="button" class="btn btn-quiet" id="theme-toggle" aria-pressed="false">Dark theme</button>
+      <button type="button" class="btn btn-quiet" id="open-pictures">Pictures</button>
+      <button type="button" class="btn btn-quiet" id="open-settings">Settings</button>
+      <button type="button" class="btn" id="open-store">Get from the store</button>
+      <button type="button" class="btn btn-primary" id="open-add">Add by hand</button>
+    </div>
+  </header>
+  <p class="store-status" id="store-status" role="status" aria-live="polite" hidden></p>
+  <div class="store-status undo-bar" id="undo-bar" hidden>
+    <p id="undo-text" role="status" aria-live="polite"></p>
+    <button type="button" class="btn" id="undo-btn">Undo</button>
+  </div>
+
+  <div class="layout">
+    <nav class="library" aria-labelledby="library-heading">
+      <h2 id="library-heading" class="section-label">Library</h2>
+      <p class="muted" id="library-status" role="status">Loading your books…</p>
+      <ul class="book-list" id="book-list"></ul>
+    </nav>
+
+    <main class="workspace" id="workspace" tabindex="-1">
+      <section class="empty" id="empty-state" hidden>
+        <h2>No books yet</h2>
+        <p>Pick a book in the store, or add one by hand with its cover and blurb. Kitab Clipper reads it out, word for word, over the untouched cover.</p>
+        <div class="empty-actions">
+          <button type="button" class="btn btn-primary" id="empty-store">Get a book from the store</button>
+          <button type="button" class="btn" id="empty-add">Add by hand</button>
+        </div>
+      </section>
+
+      <section class="error-panel" id="load-error" hidden role="alert">
+        <h2>The library could not be opened</h2>
+        <p id="load-error-text"></p>
+        <button type="button" class="btn" id="retry-load">Try again</button>
+      </section>
+
+      <article class="book" id="book-view" hidden>
+        <div class="book-cover">
+          <img id="cover-img" alt="">
+          <p class="fine-print" id="cover-note">Shown exactly as stored. The video never crops or recolours it.</p>
+          <div class="book-own-pics" id="book-own-pics" hidden>
+            <p class="fine-print">More pictures of this book, shown whole in videos:</p>
+            <ul class="thumbs" id="book-own-pics-list"></ul>
+          </div>
+        </div>
+
+        <div class="book-body">
+          <header class="book-head">
+            <div class="title-row">
+              <h2 id="book-title"></h2>
+              <button type="button" class="btn" id="edit-btn">Edit details</button>
+            </div>
+            <p class="byline" id="book-byline"></p>
+            <ul class="facts" id="book-facts"></ul>
+          </header>
+
+          <ul class="warnings" id="book-warnings" hidden></ul>
+
+          <section class="panel" id="translation-panel" hidden aria-labelledby="translation-heading">
+            <h3 id="translation-heading" class="section-label">English translation</h3>
+            <p class="fine-print" id="translation-status"></p>
+            <div id="translation-empty">
+              <p>The video is narrated in English, so this book needs a translation first. Google translates it, then you check it and approve it.</p>
+              <button type="button" class="btn btn-primary" id="translate-btn">Translate with Google</button>
+            </div>
+            <form id="translation-form" class="translation" hidden novalidate>
+              <div class="translation-cols">
+                <div>
+                  <p class="col-label" id="original-label">Original</p>
+                  <p class="original-title" id="original-title"></p>
+                  <p class="original-blurb" id="original-blurb"></p>
+                </div>
+                <div>
+                  <p class="col-label">English, as it will be read</p>
+                  <label class="field"><span>Title</span><input name="title" autocomplete="off"></label>
+                  <label class="field"><span>Blurb</span><textarea name="blurb" rows="8"></textarea></label>
+                </div>
+              </div>
+              <p class="fine-print">Honorifics like ﷺ, (as) and R.A. are kept exactly as written. Fix anything Google got wrong before approving.</p>
+              <div class="panel-actions">
+                <button type="button" class="btn btn-quiet" id="retranslate-btn">Translate again</button>
+                <button type="button" class="btn" id="save-translation-btn">Save changes</button>
+                <button type="button" class="btn btn-primary" id="approve-btn">Approve translation</button>
+              </div>
+            </form>
+            <p class="progress" id="translation-progress" role="status" aria-live="polite"></p>
+          </section>
+
+          <section class="panel" id="lookup-panel" hidden aria-labelledby="lookup-heading">
+            <h3 id="lookup-heading" class="section-label">Missing details</h3>
+            <p id="lookup-intro"></p>
+            <button type="button" class="btn" id="lookup-btn">Look up on Google Books</button>
+            <p class="progress" id="lookup-progress" role="status" aria-live="polite"></p>
+            <ul class="candidates" id="lookup-results"></ul>
+          </section>
+
+          <section class="setup" aria-labelledby="setup-heading">
+            <h3 id="setup-heading" class="section-label">Make a video</h3>
+
+            <fieldset class="lengths">
+              <legend>Length</legend>
+              <label><input type="radio" name="length" value="30" checked><span>30 seconds</span></label>
+              <label><input type="radio" name="length" value="45"><span>45 seconds</span></label>
+              <label><input type="radio" name="length" value="60"><span>60 seconds</span></label>
+            </fieldset>
+
+            <fieldset class="lengths layouts" aria-describedby="layout-note">
+              <legend>Pictures</legend>
+              <label><input type="radio" name="layout" value="cover" checked><span>Cover only</span></label>
+              <label><input type="radio" name="layout" value="behind"><span>Behind the cover</span></label>
+              <label><input type="radio" name="layout" value="scenes"><span>Full scenes</span></label>
+            </fieldset>
+            <p class="fine-print layout-note" id="layout-note"></p>
+
+            <fieldset class="lengths motions" aria-describedby="motion-note">
+              <legend>Movement</legend>
+              <label><input type="radio" name="motion" value="off"><span>Still</span></label>
+              <label><input type="radio" name="motion" value="gentle" checked><span>Gentle</span></label>
+              <label><input type="radio" name="motion" value="strong"><span>Strong</span></label>
+            </fieldset>
+            <p class="fine-print layout-note" id="motion-note">Pictures slowly zoom and drift. The cover only grows, so it is always seen whole.</p>
+
+            <label class="check-field">
+              <input type="checkbox" id="outro-check" checked aria-describedby="outro-note">
+              <span>End with an outro</span>
+            </label>
+            <p class="fine-print layout-note" id="outro-note"></p>
+
+            <label class="field">
+              <span>Voice</span>
+              <select id="voice-select" disabled><option>Loading voices…</option></select>
+            </label>
+            <button type="button" class="btn btn-quiet compare-voices" id="compare-voices">Compare voices</button>
+
+            <button type="button" class="btn btn-primary btn-wide" id="render-btn">Make 30-second video</button>
+            <p class="progress" id="render-progress" role="status" aria-live="polite"></p>
+          </section>
+
+          <details class="history" id="history">
+            <summary>Change history</summary>
+            <ol id="history-list"></ol>
+          </details>
+
+          <section class="blurb" aria-labelledby="blurb-heading">
+            <h3 id="blurb-heading" class="section-label">What will be read</h3>
+            <p class="fine-print">An estimate before recording. The final video may keep one sentence more or fewer.</p>
+            <div class="spoken" id="spoken-preview"></div>
+          </section>
+        </div>
+
+        <section class="result" id="result" hidden aria-labelledby="result-heading">
+          <h3 id="result-heading" class="section-label">Video</h3>
+          <div class="player-frame"><video id="player" controls preload="metadata"></video></div>
+          <ul class="warnings" id="result-warnings" hidden></ul>
+          <div class="used" id="result-pictures" hidden>
+            <p class="col-label">Stock pictures in this video</p>
+            <ul class="thumbs" id="result-thumbs"></ul>
+            <p class="fine-print">Their licences and sources are saved in credits.txt next to the video.</p>
+          </div>
+          <div class="result-actions">
+            <p class="fine-print" id="result-meta"></p>
+            <button type="button" class="btn" id="reveal-btn">Show in folder</button>
+          </div>
+        </section>
+      </article>
+    </main>
+  </div>
+
+  <dialog class="add-dialog" id="add-dialog" aria-labelledby="add-heading">
+    <form id="add-form" method="dialog" novalidate>
+      <h2 id="add-heading">Add a book</h2>
+      <p class="fine-print" id="add-intro">Copy the details exactly as the store shows them. Nothing is changed without you.</p>
+      <ul class="warnings" id="add-notes" hidden></ul>
+
+      <label class="field"><span>Title</span><input name="title" required autocomplete="off"></label>
+      <div class="guide-title" id="guide-title" aria-live="polite" hidden>
+        <p id="guide-text"></p>
+        <button type="button" class="btn" id="guide-btn"></button>
+      </div>
+      <label class="field"><span>Author</span><input name="author" required autocomplete="off"></label>
+      <label class="field field-short"><span>Pages <em>(optional)</em></span><input name="pages" inputmode="numeric" pattern="[0-9]*" autocomplete="off"></label>
+      <label class="field" id="link-field"><span>Store link <em>(shown in the outro)</em></span><input name="store_url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://amibookstore.us/products/…"></label>
+
+      <label class="field field-short">
+        <span>Language of the blurb</span>
+        <select name="language" id="language-select">
+          <option value="en">English</option>
+          <option value="ur">Urdu</option>
+          <option value="ar">Arabic</option>
+          <option value="es">Spanish</option>
+        </select>
+      </label>
+      <p class="fine-print field-note" id="language-note" hidden>Paste the title and blurb in the original script. Write the author's name in English letters so the voice can say it.</p>
+
+      <div class="field">
+        <span id="cover-label">Cover image</span>
+        <div class="cover-pick">
+          <img id="cover-pick-preview" alt="" hidden>
+          <div>
+            <button type="button" class="btn" id="cover-pick-btn" aria-describedby="cover-label">Choose cover image</button>
+            <p class="fine-print" id="cover-pick-name">PNG, JPG or WebP. Copied as is.</p>
+            <button type="button" class="btn btn-quiet" id="cover-keep-btn" hidden>Keep the current cover</button>
+          </div>
+        </div>
+      </div>
+
+      <fieldset class="field book-pics-field" id="book-pics-field">
+        <legend>Pictures of the book</legend>
+        <p class="fine-print" id="book-pics-note">Back cover and inside pages. Ticked pictures are kept with the book and shown whole in Behind the cover and Full scenes, before any stock picture.</p>
+        <ul class="book-pics" id="book-pics"></ul>
+        <button type="button" class="btn btn-quiet" id="book-pics-add">Add pictures of the book</button>
+      </fieldset>
+
+      <div class="field">
+        <div class="blurb-head">
+          <label for="blurb-input">Blurb</label>
+          <button type="button" class="btn btn-quiet" id="ocr-file-btn">Read from a photo</button>
+        </div>
+        <textarea name="blurb" id="blurb-input" rows="7" required></textarea>
+        <div class="ocr-note" id="ocr-note" hidden>
+          <p id="ocr-note-text"></p>
+          <button type="button" class="btn btn-quiet" id="ocr-undo">Undo</button>
+        </div>
+      </div>
+
+      <p class="fine-print" id="edit-note" hidden>Every change is saved in the book's history with the old value. Changing the title, blurb or language clears the translation so it can be checked again.</p>
+
+      <p class="form-error" id="add-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-danger" id="delete-book-btn" hidden>Delete book</button>
+        <button type="button" class="btn btn-quiet" id="add-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="add-submit">Add to library</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="add-dialog pictures-dialog" id="pictures-dialog" aria-labelledby="pictures-heading">
+    <div class="pictures-head">
+      <div>
+        <h2 id="pictures-heading">Pictures</h2>
+        <p class="fine-print" id="pictures-summary">Loading…</p>
+      </div>
+      <button type="button" class="btn btn-quiet" id="pictures-close">Close</button>
+    </div>
+
+    <section aria-labelledby="own-heading">
+      <div class="pictures-section-head">
+        <h3 id="own-heading" class="section-label">Your pictures</h3>
+        <button type="button" class="btn btn-primary" id="add-pictures-btn">Add your pictures</button>
+      </div>
+      <p class="progress" id="pictures-progress" role="status" aria-live="polite"></p>
+      <ul class="warnings" id="pictures-problems" hidden></ul>
+      <p class="muted" id="own-empty">None yet. Add photos you took or have the rights to use: they are copied in, and picked first when they fit.</p>
+      <ul class="picture-grid" id="own-grid"></ul>
+    </section>
+
+    <section aria-labelledby="pack-heading">
+      <h3 id="pack-heading" class="section-label">Built in</h3>
+      <p class="fine-print">Free to use: CC0 or public domain, checked for people and unsuitable images. Open any picture to see it large, with its source, and hold it back from your videos.</p>
+      <p class="muted" id="pack-empty" hidden>The built-in pack is missing from this copy of Kitab Clipper.</p>
+      <ul class="picture-grid pack" id="pack-grid"></ul>
+    </section>
+  </dialog>
+
+  <dialog class="viewer-dialog" id="viewer-dialog" aria-labelledby="viewer-title">
+    <div class="viewer-head">
+      <p class="fine-print" id="viewer-count"></p>
+      <button type="button" class="btn btn-quiet" id="viewer-close">Close</button>
+    </div>
+    <div class="viewer-body">
+      <figure class="viewer-full">
+        <img id="viewer-full" alt="">
+        <figcaption class="fine-print">The whole picture</figcaption>
+      </figure>
+      <figure class="viewer-crop">
+        <img id="viewer-crop" alt="">
+        <figcaption class="fine-print">The tall middle part a video shows</figcaption>
+      </figure>
+      <div class="viewer-info">
+        <h2 id="viewer-title"></h2>
+        <dl class="viewer-facts">
+          <dt>By</dt><dd id="viewer-creator"></dd>
+          <dt>Licence</dt><dd id="viewer-license"></dd>
+          <dt>Source</dt><dd id="viewer-source"></dd>
+          <dt>Tags</dt><dd id="viewer-tags"></dd>
+        </dl>
+        <p class="viewer-status" id="viewer-status" role="status" aria-live="polite"></p>
+        <button type="button" class="btn btn-primary" id="viewer-hold"></button>
+      </div>
+    </div>
+    <div class="viewer-nav">
+      <button type="button" class="btn" id="viewer-prev">Previous</button>
+      <p class="fine-print">Left and right arrow keys move between pictures.</p>
+      <button type="button" class="btn" id="viewer-next">Next</button>
+    </div>
+  </dialog>
+
+  <dialog class="add-dialog voices-dialog" id="voices-dialog" aria-labelledby="voices-heading">
+    <h2 id="voices-heading">Compare voices</h2>
+    <p class="fine-print">Play each one and choose the voice that sounds most like a person reading to you. Blends mix two voices, which often softens the machine sound.</p>
+    <p class="fine-print" id="voices-text"></p>
+    <p class="progress" id="voices-progress" role="status" aria-live="polite"></p>
+    <ul class="voices-list" id="voices-list"></ul>
+    <div class="dialog-actions"><button type="button" class="btn" id="voices-close">Done</button></div>
+  </dialog>
+
+  <dialog class="add-dialog" id="settings-dialog" aria-labelledby="settings-heading">
+    <form id="settings-form" method="dialog" novalidate>
+      <h2 id="settings-heading">Settings</h2>
+      <p class="fine-print">Saved on this computer only, inside the Kitab Clipper folder.</p>
+
+      <label class="field">
+        <span>Google Cloud API key</span>
+        <input name="google_api_key" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-status">
+      </label>
+      <p class="fine-print field-note" id="key-status"></p>
+      <button type="button" class="btn btn-quiet" id="remove-key-btn" hidden>Remove the saved key</button>
+
+      <label class="field glossary-field">
+        <span>Translation glossary</span>
+        <textarea name="glossary" rows="6" spellcheck="false" aria-describedby="glossary-help" placeholder="قرآن کریم = Holy Quran"></textarea>
+      </label>
+      <p class="fine-print field-note" id="glossary-help">One term per line, original = English. Google keeps these exactly, so names and religious terms come out the way your community writes them.</p>
+
+      <label class="field">
+        <span>Text for every outro <em>(optional)</em></span>
+        <input name="outro_text" maxlength="200" aria-describedby="outro-text-help" placeholder="Follow for a new book every week">
+      </label>
+      <p class="fine-print field-note" id="outro-text-help">Shown under the store link at the end of every video. Leave it empty for no extra line.</p>
+      <label class="check-field">
+        <input type="checkbox" name="outro_spoken">
+        <span>Read it out too</span>
+      </label>
+
+      <p class="form-error" id="settings-error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-quiet" id="settings-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="settings-save">Save settings</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,211 @@
+"""Book record in, finished MP4 out."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from . import paths
+from .book import Book, load_book
+from .captions import build_events, check_matches_script, write_ass
+from .render import prepare_stock_frame, probe_duration, render_stock_video
+from .scenes import LAYOUTS, plan
+from .script import TAIL_SECONDS, WORDS_PER_SECOND, Script, build_script
+from .voice import Narration, Voice
+
+
+class DoesNotFit(Exception):
+    """Even the title line and first sentence run past the chosen length."""
+
+
+class QualityCheckFailed(Exception):
+    """The finished video did not pass the post-render checks."""
+
+
+@dataclass
+class Result:
+    video: Path
+    script: Script
+    seconds: float
+    warnings: list[str] = field(default_factory=list)
+    pictures: list = field(default_factory=list)
+
+
+# Speeding the voice up changes delivery, never the words. Up to 9% faster
+# still sounds natural; the recording is sped up with the pitch kept.
+MAX_SAVING = 0.09
+
+
+def _fit(book: Book, length_seconds: int, voice: Voice, wav: Path, reserve: float = 0.0) -> tuple[Script, Narration, float]:
+    """Longest sentence prefix that fits, preferring normal speed.
+
+    Starts from a slightly optimistic word budget and records it once. A
+    small overshoot is fixed by playing the recording slightly faster; a big
+    one drops the last sentence (the voice reuses the sentences it already
+    recorded, so that retry is quick). `reserve` is time kept for the outro.
+    """
+    from .voice import quicken
+
+    target = length_seconds - TAIL_SECONDS - reserve
+    script = build_script(book, length_seconds, WORDS_PER_SECOND / (1 - MAX_SAVING), reserve=reserve)
+    while True:
+        if not script.sentences:
+            raise DoesNotFit(f"The first sentence of the blurb does not fit in {length_seconds}s. Try a longer video.")
+        narration = voice.speak(script.spoken, wav)
+        if narration.duration <= target:
+            return script, narration, 1.0
+        if narration.duration <= target / (1 - MAX_SAVING):
+            factor = narration.duration / (target - 0.05)
+            return script, quicken(narration, factor), factor
+        script = Script(script.intro, script.sentences[:-1], script.dropped + 1)
+
+
+def _join_audio(narration: Path, outro: Path | None, outro_at: float, out: Path) -> Path:
+    """The narration, then the outro's line starting at `outro_at` seconds."""
+    import numpy as np
+    import soundfile as sf
+
+    voice, rate = sf.read(narration, dtype="float32")
+    if outro is None:
+        return narration
+    tail, rate2 = sf.read(outro, dtype="float32")
+    if rate2 != rate:
+        raise ValueError("The outro was recorded at a different sample rate.")
+    at = max(len(voice), int(outro_at * rate))
+    mix = np.zeros(at + len(tail), dtype="float32")
+    mix[: len(voice)] = voice
+    mix[at:] = tail
+    sf.write(out, mix, rate)
+    return out
+
+
+def make_video(
+    book_id: str,
+    length_seconds: int,
+    voice: Voice,
+    on_progress: Callable[[str], None] = lambda stage: None,
+    layout: str = "cover",
+    motion: str = "gentle",
+    outro: dict | None = None,  # {"note": text for every outro, "speak_note": bool}; None for no outro
+) -> Result:
+    from . import outro as outro_mod
+    from .render import MOTION
+
+    if layout not in LAYOUTS:
+        raise ValueError(f"layout must be one of {LAYOUTS}")
+    if motion not in MOTION:
+        raise ValueError(f"motion must be one of {tuple(MOTION)}")
+    # load_book refuses a cover whose fingerprint changed since it was added.
+    book = load_book(book_id)
+    work = paths.RENDERS / book_id / f"{length_seconds}s"
+    note = (outro or {}).get("note", "").strip()
+    if outro is not None and not book.link and not note:
+        outro = None  # nothing to show: no store link and no outro text
+
+    # The outro is recorded first, so its seconds can be kept out of the
+    # blurb's budget and the video stays the chosen length.
+    outro_audio, outro_len = None, 0.0
+    if outro is not None:
+        on_progress("Recording the outro")
+        lines = outro_mod.spoken_lines(book.link, note, bool(outro.get("speak_note")))
+        if lines:
+            outro_audio = voice.speak(lines, work / "outro.wav")
+        spoken = outro_audio.duration if outro_audio else 0.0
+        outro_len = max(outro_mod.MIN_SECONDS, spoken + outro_mod.PAD_AFTER)
+
+    on_progress("Recording the narration")
+    # The book's words come first. If even the blurb's first sentence cannot
+    # fit beside the outro, the outro goes quiet (shown, not read out), and
+    # as a last resort is left off. The voice keeps the sentences it already
+    # recorded, so each step back costs little.
+    outro_warning = ""
+    while True:
+        reserve = outro_mod.GAP_BEFORE + outro_len - TAIL_SECONDS if outro is not None else 0.0
+        try:
+            script, narration, speed = _fit(book, length_seconds, voice, work / "narration.wav", reserve)
+            break
+        except DoesNotFit:
+            if outro is None:
+                raise
+            if outro_audio is not None:
+                outro_audio, outro_len = None, outro_mod.MIN_SECONDS
+                outro_warning = "The outro was shown but not read out, to leave room for the blurb's first sentence."
+            else:
+                outro = None
+                outro_warning = "The outro was left off: the blurb's first sentence needs the whole video. A longer video would fit both."
+
+    on_progress("Timing the captions")
+    check_matches_script(book, script.spoken, narration)
+    events = build_events(book, narration)
+
+    if outro is None:
+        video_len = min(narration.duration + TAIL_SECONDS, float(length_seconds))
+        main_len, sound = video_len, narration.wav
+    else:
+        main_len = narration.duration + outro_mod.GAP_BEFORE
+        video_len = min(main_len + outro_len, float(length_seconds))
+        events += outro_mod.events(main_len, video_len, book.link, note)
+        sound = _join_audio(narration.wav, outro_audio.wav if outro_audio else None, main_len + 0.15, work / "soundtrack.wav")
+    ass = write_ass(events, work / "captions.ass")
+
+    out_file = work / f"{book_id}-{length_seconds}s.mp4"
+    pictures = []
+    segments = plan(narration.words, len(script.intro), main_len, layout)
+    if outro is not None:
+        from .scenes import Segment
+
+        segments.append(Segment("outro", main_len, video_len, ""))
+    stock_segments = [s for s in segments if s.kind == "stock"]
+    frames, whole = [None] * len(segments), [False] * len(segments)
+    if stock_segments:
+        from . import stock
+
+        on_progress("Choosing pictures")
+        # The book's own pictures (back cover, inside pages) come first, in the
+        # store's order, checked byte for byte; stock fills the rest.
+        # In Behind the cover the first scene carries the title, which always
+        # shows the front cover, so the book's pictures start one scene later.
+        first = 1 if layout == "behind" else 0
+        own_at = list(range(first, len(stock_segments)))
+        own = book.picture_paths(verify=True)[: len(own_at)]
+        own_at = set(own_at[: len(own)])
+        rest = [seg for k, seg in enumerate(stock_segments) if k not in own_at]
+        if rest:
+            context = f"{book.narration_title().value}. {' '.join(script.sentences)}"
+            pictures = stock.pick([s.text for s in rest], context, seed=f"{book_id}-{length_seconds}")
+            if not pictures:
+                raise ValueError("There are no stock pictures yet. Add some under Pictures, or choose Cover only.")
+        frames, whole, n = [], [], 0
+        own_iter, stock_iter = iter(own), iter(pictures)
+        for seg in segments:
+            if seg.kind != "stock":
+                frames.append(None)
+                whole.append(False)
+                continue
+            if n in own_at:
+                frames.append(next(own_iter))
+                whole.append(True)
+            else:
+                frames.append(prepare_stock_frame(next(stock_iter).path, work / f"scene-{n:02d}.jpg"))
+                whole.append(False)
+            n += 1
+        if pictures:
+            (work / "credits.txt").write_text(stock.credits(pictures), encoding="utf-8")
+    on_progress("Rendering the video")
+    out = render_stock_video(book.cover_path, segments, frames, layout, sound, ass, video_len, out_file, whole, motion)
+
+    on_progress("Checking the result")
+    actual = probe_duration(out)
+    if abs(actual - video_len) > 0.25 or actual > length_seconds + 0.05:
+        raise QualityCheckFailed(f"video is {actual:.2f}s, expected {video_len:.2f}s")
+    load_book(book_id)  # cover still untouched after rendering
+
+    warnings = book.warnings()
+    if outro_warning:
+        warnings.append(outro_warning)
+    if speed > 1.0:
+        warnings.append(f"Voice sped up to {speed:.2f}x so one more sentence of the blurb fits.")
+    if script.dropped:
+        warnings.append(f"Blurb shortened: last {script.dropped} sentence(s) left out to fit {length_seconds}s.")
+    return Result(video=out, script=script, seconds=actual, warnings=warnings, pictures=pictures)

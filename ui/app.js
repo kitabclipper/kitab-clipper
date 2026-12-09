@@ -1,0 +1,1354 @@
+// Kitab Clipper window logic. Every book and video action goes through the
+// Python engine via the Rust `engine` command; this file only manages screens.
+
+const tauri = window.__TAURI__;
+const invoke = tauri.core.invoke;
+const assetUrl = (p) => tauri.core.convertFileSrc(p);
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  books: [],
+  selected: null,
+  voices: [],
+  rendering: false,
+  blocked: false,
+  settings: null,
+  languages: { en: "English", ur: "Urdu", ar: "Arabic", es: "Spanish" },
+};
+
+const RTL = new Set(["ur", "ar", "fa"]);
+
+const VOICE_GROUPS = {
+  blend: "Blends, male",
+  af: "American, female",
+  am: "American, male",
+  bf: "British, female",
+  bm: "British, male",
+};
+const DEFAULT_VOICE = "am_michael";
+
+const SOURCE_LABEL = {
+  store: "from the store",
+  manual: "entered by hand",
+  google: "from Google Books",
+  translated: "translated",
+};
+
+function engine(args, input) {
+  return invoke("engine", { args, input: input ?? null });
+}
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  Object.assign(node, props);
+  for (const c of children) node.append(c);
+  return node;
+}
+
+function selectedLayout() {
+  return document.querySelector('input[name="layout"]:checked').value;
+}
+
+function selectedLength() {
+  return Number(document.querySelector('input[name="length"]:checked').value);
+}
+
+// ---------- Theme ----------
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const toggle = $("theme-toggle");
+  const dark = theme === "dark";
+  toggle.textContent = dark ? "Light theme" : "Dark theme";
+  toggle.setAttribute("aria-pressed", String(dark));
+  localStorage.setItem("kc-theme", theme);
+}
+
+$("theme-toggle").addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
+
+// ---------- Library ----------
+
+async function loadLibrary(selectId) {
+  $("library-status").textContent = "Loading your books…";
+  $("library-status").hidden = false;
+  $("load-error").hidden = true;
+  try {
+    state.books = await engine(["list"]);
+  } catch (err) {
+    $("library-status").textContent = "";
+    $("load-error-text").textContent = String(err);
+    $("load-error").hidden = false;
+    $("empty-state").hidden = true;
+    $("book-view").hidden = true;
+    return;
+  }
+
+  renderLibrary();
+  if (!state.books.length) {
+    $("library-status").textContent = "Nothing here yet.";
+    $("empty-state").hidden = false;
+    $("book-view").hidden = true;
+    return;
+  }
+  $("library-status").hidden = true;
+  $("empty-state").hidden = true;
+  const keep = selectId ?? state.selected?.book_id;
+  const next = state.books.find((b) => b.book_id === keep && !b.error) ?? state.books.find((b) => !b.error);
+  if (next) selectBook(next.book_id);
+}
+
+function renderLibrary() {
+  const list = $("book-list");
+  list.replaceChildren();
+  for (const book of state.books) {
+    const btn = el("button", { type: "button", className: "book-item" });
+    btn.dataset.id = book.book_id;
+    if (book.error) {
+      btn.classList.add("broken");
+      const name = book.title?.value ?? book.book_id;
+      btn.append(el("span"), el("span", {}, el("span", { className: "t", textContent: name }), el("span", { className: "a", textContent: book.error })));
+      if (book.cover_changed) {
+        btn.setAttribute("aria-label", `${name}: cover needs replacing. Open to replace it.`);
+        btn.addEventListener("click", () => openBookDialog("repair", book));
+      } else {
+        btn.disabled = true;
+      }
+    } else {
+      btn.append(
+        el("img", { src: assetUrl(book.cover_path), alt: "" }),
+        el("span", {}, el("span", { className: "t", textContent: book.title.value }), el("span", { className: "a", textContent: book.author.value })),
+      );
+      btn.addEventListener("click", () => selectBook(book.book_id));
+    }
+    list.append(el("li", {}, btn));
+  }
+}
+
+function selectBook(id) {
+  const book = state.books.find((b) => b.book_id === id);
+  if (!book) return;
+  state.selected = book;
+  updateOutroNote();
+  for (const item of document.querySelectorAll(".book-item")) {
+    item.setAttribute("aria-current", String(item.dataset.id === id));
+  }
+
+  $("book-view").hidden = false;
+  $("cover-img").src = assetUrl(book.cover_path);
+  $("cover-img").alt = `Cover of ${book.title.value}`;
+  const own = book.pictures ?? [];
+  $("book-own-pics").hidden = !own.length;
+  $("book-own-pics-list").replaceChildren(
+    ...own.map((p, i) => el("li", {}, el("img", { src: assetUrl(p.thumb ?? p.path), alt: `Picture ${i + 2} of the book`, loading: "lazy" }))),
+  );
+  $("book-title").textContent = book.title.value;
+  $("book-byline").textContent = `by ${book.author.value}`;
+
+  const facts = $("book-facts");
+  facts.replaceChildren();
+  if (book.pages.value) facts.append(el("li", {}, el("strong", { textContent: `${book.pages.value} pages` })));
+  const sources = new Set(["title", "author", "pages", "blurb"].map((f) => book[f].source));
+  facts.append(el("li", { textContent: `Details ${[...sources].map((s) => SOURCE_LABEL[s] ?? s).join(", ")}` }));
+
+  fillWarnings($("book-warnings"), book.warnings);
+  showTranslation(book);
+  showLookup(book);
+  showHistory(book);
+  $("render-progress").textContent = "";
+  $("render-progress").classList.remove("is-error");
+  showExistingRender();
+  updateRenderLabel();
+  refreshPreview();
+}
+
+function fillWarnings(list, warnings) {
+  list.replaceChildren(...warnings.map((w) => el("li", { textContent: w })));
+  list.hidden = warnings.length === 0;
+}
+
+// ---------- Spoken preview ----------
+
+let previewToken = 0;
+
+async function refreshPreview() {
+  const book = state.selected;
+  if (!book) return;
+  const token = ++previewToken;
+  const box = $("spoken-preview");
+  box.replaceChildren(el("p", { className: "muted", textContent: "Working out what fits…" }));
+  try {
+    const data = await engine(["preview", book.book_id, String(selectedLength())]);
+    if (token !== previewToken) return;
+    setBlocked(Boolean(data.blocked));
+    if (data.blocked) {
+      box.replaceChildren(el("p", { className: "muted", textContent: "Nothing to read yet. Approve the English translation above and the script appears here." }));
+      return;
+    }
+    const parts = [el("p", { className: "intro", textContent: data.intro.join(" ") })];
+    if (data.kept.length) parts.push(el("p", { textContent: data.kept.join(" ") }));
+    const leftOut = data.all.slice(data.kept.length);
+    if (!data.kept.length) {
+      parts.push(el("p", { className: "cut", textContent: `The first sentence is too long for ${selectedLength()} seconds. Try a longer video.` }));
+    }
+    if (leftOut.length) {
+      parts.push(el("p", { className: "cut", textContent: `Left out to fit ${selectedLength()} seconds` }));
+      parts.push(el("p", { className: "left-out", textContent: leftOut.join(" ") }));
+    }
+    box.replaceChildren(...parts);
+  } catch (err) {
+    if (token !== previewToken) return;
+    box.replaceChildren(el("p", { className: "progress is-error", textContent: `Could not build the preview: ${err}` }));
+  }
+}
+
+// ---------- Voices ----------
+
+async function loadVoices() {
+  const select = $("voice-select");
+  try {
+    state.voices = await engine(["voices"]);
+  } catch (err) {
+    select.replaceChildren(el("option", { textContent: "Voices unavailable" }));
+    $("render-progress").textContent = `The voice could not be loaded: ${err}`;
+    $("render-progress").classList.add("is-error");
+    return;
+  }
+  const groups = {};
+  for (const v of state.voices) (groups[v.group] ??= []).push(v);
+  select.replaceChildren();
+  for (const [group, voices] of Object.entries(groups)) {
+    const og = el("optgroup", { label: VOICE_GROUPS[group] ?? group });
+    for (const v of voices) og.append(el("option", { value: v.id, textContent: v.label }));
+    select.append(og);
+  }
+  select.value = localStorage.getItem("kc-voice") ?? DEFAULT_VOICE;
+  if (!select.value) select.value = DEFAULT_VOICE;
+  select.disabled = false;
+}
+
+$("voice-select").addEventListener("change", (e) => localStorage.setItem("kc-voice", e.target.value));
+
+// ---------- Compare voices (milestone 9: pick the default by ear) ----------
+
+$("compare-voices").addEventListener("click", async () => {
+  const dialog = $("voices-dialog");
+  const list = $("voices-list");
+  list.replaceChildren();
+  $("voices-text").textContent = "";
+  $("voices-progress").textContent = "Getting the samples ready. The first time takes about a minute; after that they are kept.";
+  dialog.showModal();
+  let data;
+  try {
+    data = await engine(["voice-samples"], JSON.stringify({ book_id: state.selected?.book_id ?? "" }));
+  } catch (err) {
+    $("voices-progress").textContent = `The samples could not be made: ${err}`;
+    return;
+  }
+  $("voices-progress").textContent = "";
+  $("voices-text").textContent = `Each voice reads: “${data.text}”`;
+  const current = $("voice-select").value;
+  for (const s of data.samples) {
+    const audio = el("audio", { controls: true, preload: "none", src: assetUrl(s.path) });
+    audio.setAttribute("aria-label", `${s.label} sample`);
+    // Only one sample plays at a time, so they can be compared cleanly.
+    audio.addEventListener("play", () => {
+      for (const other of list.querySelectorAll("audio")) if (other !== audio) other.pause();
+    });
+    const pick = el("button", { type: "button", className: "btn" });
+    const isCurrent = s.id === current;
+    pick.textContent = isCurrent ? "Your voice" : "Use this voice";
+    pick.disabled = isCurrent;
+    pick.setAttribute("aria-label", isCurrent ? `${s.label} is your voice` : `Use ${s.label} for videos`);
+    pick.addEventListener("click", () => {
+      $("voice-select").value = s.id;
+      localStorage.setItem("kc-voice", s.id);
+      $("voices-progress").textContent = `${s.label} will read your videos from now on.`;
+      for (const b of list.querySelectorAll("button")) {
+        const mine = b === pick;
+        b.disabled = mine;
+        b.textContent = mine ? "Your voice" : "Use this voice";
+        b.closest("li").classList.toggle("is-current", mine);
+      }
+    });
+    list.append(el("li", { className: isCurrent ? "is-current" : "" }, el("span", { className: "voice-name", textContent: s.label }), audio, pick));
+  }
+});
+$("voices-close").addEventListener("click", () => {
+  for (const a of $("voices-list").querySelectorAll("audio")) a.pause();
+  $("voices-dialog").close();
+});
+
+// ---------- Render ----------
+
+function updateRenderLabel() {
+  $("render-btn").textContent = state.rendering
+    ? "Making the video…"
+    : state.blocked
+      ? "Approve the translation first"
+      : `Make ${selectedLength()}-second video`;
+}
+
+function setBlocked(blocked) {
+  state.blocked = blocked;
+  $("render-btn").disabled = blocked || state.rendering;
+  updateRenderLabel();
+}
+
+for (const radio of document.querySelectorAll('input[name="length"]')) {
+  radio.addEventListener("change", () => {
+    updateRenderLabel();
+    refreshPreview();
+    showExistingRender();
+  });
+}
+
+function showExistingRender() {
+  const book = state.selected;
+  const existing = book?.renders?.find((r) => r.length === selectedLength());
+  if (existing) {
+    const warnings = existing.stale ? ["Made before your last edit. Make it again to use the new details."] : [];
+    showResult({ video: existing.path, warnings, seconds: null }, "Made earlier.");
+  } else {
+    $("result").hidden = true;
+    $("player").removeAttribute("src");
+  }
+}
+
+function showResult(result, note) {
+  $("result").hidden = false;
+  // A cache-busting query makes the player reload a file that was re-rendered.
+  $("player").src = `${assetUrl(result.video)}?v=${Date.now()}`;
+  $("player").dataset.path = result.video;
+  fillWarnings($("result-warnings"), result.warnings);
+  const used = result.pictures ?? [];
+  $("result-pictures").hidden = used.length === 0;
+  $("result-thumbs").replaceChildren(
+    ...used.map((p) => el("li", {}, el("img", { src: assetUrl(p.thumb ?? p.path), alt: p.tags.join(", ") || "Stock picture", title: pictureTitle(p), loading: "lazy" }))),
+  );
+  $("result-meta").textContent = note ?? `${result.seconds} seconds, saved in the library folder.`;
+}
+
+$("render-btn").addEventListener("click", async () => {
+  const book = state.selected;
+  if (!book || state.rendering) return;
+  state.rendering = true;
+  $("render-btn").disabled = true;
+  updateRenderLabel();
+  const progress = $("render-progress");
+  progress.classList.remove("is-error");
+  progress.textContent = "Starting…";
+
+  try {
+    const motion = document.querySelector('input[name="motion"]:checked').value;
+    const outro = $("outro-check").checked ? "on" : "off";
+    const result = await engine(["render", book.book_id, String(selectedLength()), $("voice-select").value, selectedLayout(), motion, outro]);
+    // Refresh first so the library knows about the new video, then show it;
+    // selecting the book again resets the status line, so set "Done" last.
+    await loadLibrary(book.book_id);
+    showResult(result);
+    progress.textContent = `Done. Your ${selectedLength()}-second video is ready.`;
+  } catch (err) {
+    progress.textContent = String(err);
+    progress.classList.add("is-error");
+  } finally {
+    state.rendering = false;
+    setBlocked(state.blocked);
+  }
+});
+
+tauri.event.listen("engine-progress", (e) => {
+  if (state.rendering) $("render-progress").textContent = `${e.payload}…`;
+  else if ($("voices-dialog").open) $("voices-progress").textContent = `${e.payload}…`;
+});
+
+$("reveal-btn").addEventListener("click", () => {
+  const path = $("player").dataset.path;
+  if (path) tauri.opener.revealItemInDir(path);
+});
+
+// ---------- Translation ----------
+
+function showTranslation(book) {
+  const panel = $("translation-panel");
+  panel.hidden = book.language === "en";
+  if (panel.hidden) return;
+
+  const t = book.translation;
+  $("translation-progress").textContent = "";
+  $("translation-progress").classList.remove("is-error");
+  $("translation-empty").hidden = Boolean(t);
+  $("translation-form").hidden = !t;
+  $("translation-status").textContent = !t
+    ? `Original in ${book.language_name}. Not translated yet.`
+    : t.approved
+      ? `Approved. Translated from ${book.language_name} (${t.engine}).`
+      : `Waiting for your approval. Translated from ${book.language_name} (${t.engine}).`;
+  if (!t) return;
+
+  $("original-label").textContent = `Original, ${book.language_name}`;
+  for (const id of ["original-title", "original-blurb"]) {
+    $(id).lang = book.language;
+    $(id).dir = RTL.has(book.language) ? "rtl" : "ltr";
+  }
+  $("original-title").textContent = book.title.value;
+  $("original-blurb").textContent = book.blurb.value;
+  const form = $("translation-form");
+  form.elements.title.value = t.title;
+  form.elements.blurb.value = t.blurb;
+  $("approve-btn").textContent = t.approved ? "Approved" : "Approve translation";
+  $("approve-btn").disabled = t.approved;
+}
+
+// Editing the English text after approval takes the approval away again.
+$("translation-form").addEventListener("input", () => {
+  const t = state.selected?.translation;
+  if (t?.approved) {
+    $("approve-btn").disabled = false;
+    $("approve-btn").textContent = "Approve changes";
+  }
+});
+
+async function translationAction(button, busyText, run) {
+  const progress = $("translation-progress");
+  const buttons = [$("translate-btn"), $("retranslate-btn"), $("save-translation-btn"), $("approve-btn")];
+  const label = button.textContent;
+  buttons.forEach((b) => (b.disabled = true));
+  button.textContent = busyText;
+  progress.classList.remove("is-error");
+  progress.textContent = "";
+  try {
+    const book = await run();
+    await loadLibrary(book.book_id);
+    return true;
+  } catch (err) {
+    progress.textContent = String(err);
+    progress.classList.add("is-error");
+    buttons.forEach((b) => (b.disabled = false));
+    button.textContent = label;
+    return false;
+  }
+}
+
+function translateNow(button) {
+  return translationAction(button, "Translating…", () => engine(["translate", state.selected.book_id]));
+}
+
+$("translate-btn").addEventListener("click", (e) => translateNow(e.currentTarget));
+$("retranslate-btn").addEventListener("click", (e) => {
+  if (confirm("Translate again? Your corrections to the English text will be replaced.")) translateNow(e.currentTarget);
+});
+
+function saveTranslation(button, approved) {
+  const form = $("translation-form");
+  const payload = {
+    book_id: state.selected.book_id,
+    title: form.elements.title.value,
+    blurb: form.elements.blurb.value,
+    approved,
+  };
+  return translationAction(button, approved ? "Approving…" : "Saving…", () => engine(["save-translation"], JSON.stringify(payload)));
+}
+
+$("save-translation-btn").addEventListener("click", async (e) => {
+  if (await saveTranslation(e.currentTarget, false)) $("translation-progress").textContent = "Saved. Approve it when it reads right.";
+});
+$("approve-btn").addEventListener("click", async (e) => {
+  if (await saveTranslation(e.currentTarget, true)) $("translation-progress").textContent = "Approved. You can make the video now.";
+});
+
+// ---------- Google Books lookup ----------
+
+const LOOKUP_FIELDS = { pages: "page count", author: "author" };
+
+function missingFields(book) {
+  return Object.keys(LOOKUP_FIELDS).filter((f) => !book[f].value.trim());
+}
+
+function showLookup(book) {
+  const missing = missingFields(book);
+  $("lookup-panel").hidden = missing.length === 0;
+  $("lookup-results").replaceChildren();
+  $("lookup-progress").textContent = "";
+  $("lookup-progress").classList.remove("is-error");
+  $("lookup-btn").disabled = false;
+  if (!missing.length) return;
+  $("lookup-intro").textContent =
+    `This book has no ${missing.map((f) => LOOKUP_FIELDS[f]).join(" or ")}. Google Books may know it. ` +
+    "Nothing is used unless you pick it, and the book will say it came from Google.";
+}
+
+$("lookup-btn").addEventListener("click", async () => {
+  const book = state.selected;
+  const progress = $("lookup-progress");
+  const btn = $("lookup-btn");
+  btn.disabled = true;
+  progress.classList.remove("is-error");
+  progress.textContent = "Asking Google Books…";
+  $("lookup-results").replaceChildren();
+  try {
+    const volumes = await engine(["lookup", book.book_id]);
+    const missing = missingFields(book);
+    const items = volumes
+      .map((v) => {
+        const offers = missing.filter((f) => (f === "author" ? v.authors.length : v[f]));
+        if (!offers.length) return null;
+        const facts = [v.authors.join(", "), v.publisher, v.published, v.pages && `${v.pages} pages`, v.isbn && `ISBN ${v.isbn}`].filter(Boolean);
+        const li = el(
+          "li",
+          {},
+          el("p", { className: "cand-title", textContent: [v.title, v.subtitle].filter(Boolean).join(": ") }),
+          el("p", { className: "fine-print", textContent: facts.join(" · ") }),
+        );
+        const actions = el("div", { className: "panel-actions" });
+        for (const field of offers) {
+          const value = field === "author" ? v.authors.join(", ") : v[field];
+          const use = el("button", { type: "button", className: "btn", textContent: field === "pages" ? `Use ${value} pages` : `Use "${value}"` });
+          use.addEventListener("click", async () => {
+            use.disabled = true;
+            try {
+              await engine(["use-google"], JSON.stringify({ book_id: book.book_id, field, value, volume_id: v.volume_id }));
+              await loadLibrary(book.book_id);
+            } catch (err) {
+              progress.textContent = String(err);
+              progress.classList.add("is-error");
+              use.disabled = false;
+            }
+          });
+          actions.append(use);
+        }
+        li.append(actions);
+        return li;
+      })
+      .filter(Boolean);
+    $("lookup-results").replaceChildren(...items);
+    progress.textContent = items.length
+      ? "Check that the edition matches before using anything."
+      : "Google Books has nothing that fills the gap. You can add it by hand with Edit details.";
+  } catch (err) {
+    progress.textContent = String(err);
+    progress.classList.add("is-error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- History ----------
+
+const FIELD_NAME = { title: "Title", author: "Author", pages: "Pages", blurb: "Blurb", language: "Language" };
+
+function describeChange(h, book) {
+  const short = (v) => {
+    const text = state.languages[v] && h.field === "language" ? state.languages[v] : String(v ?? "");
+    if (!text) return "empty";
+    return text.length > 60 ? `"${text.slice(0, 60)}…"` : `"${text}"`;
+  };
+  switch (h.change) {
+    case "added":
+      return "Added to the library";
+    case "edited":
+      return `${FIELD_NAME[h.field] ?? h.field} changed from ${short(h.old)} to ${short(h.new)}`;
+    case "cover replaced":
+      return "Cover replaced";
+    case "filled from Google Books":
+      return `${FIELD_NAME[h.field] ?? h.field} filled from Google Books: ${short(h.new)}`;
+    case "translation cleared":
+      return "Translation cleared because the original changed";
+    default:
+      return h.change.charAt(0).toUpperCase() + h.change.slice(1);
+  }
+}
+
+function showHistory(book) {
+  const items = [...(book.history ?? [])].reverse().map((h) => {
+    const when = h.at ? new Date(h.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+    return el("li", {}, el("span", { className: "when", textContent: when }), el("span", { textContent: describeChange(h, book) }));
+  });
+  $("history-list").replaceChildren(...items);
+  $("history").hidden = items.length === 0;
+}
+
+// ---------- Book dialog: add, edit, or repair a damaged cover ----------
+
+const dialogState = { mode: "add", book: null, cover: null, store: null, pics: [], coverIdx: -1, ocr: null };
+
+const DIALOG_TEXT = {
+  add: {
+    heading: "Add a book",
+    intro: "Copy the details exactly as the store shows them. Nothing is changed without you.",
+    submit: "Add to library",
+    busy: "Adding…",
+  },
+  edit: {
+    heading: "Edit details",
+    intro: "Correct anything that does not match the store.",
+    submit: "Save changes",
+    busy: "Saving…",
+  },
+  store: {
+    heading: "Add from the store",
+    intro: "Read from amibookstore.us just now, with the store's own cover file. Check it, fill anything missing, then add it.",
+    submit: "Add to library",
+    busy: "Adding…",
+  },
+  repair: {
+    heading: "Replace the cover",
+    intro: "The stored cover no longer matches the one that was added. Choose the right cover image to use this book again.",
+    submit: "Save cover",
+    busy: "Saving…",
+  },
+};
+
+function updateLanguageNote() {
+  const lang = $("language-select").value;
+  $("language-note").hidden = lang === "en";
+  const form = $("add-form");
+  for (const name of ["title", "blurb"]) {
+    form.elements[name].dir = RTL.has(lang) ? "rtl" : "auto";
+    form.elements[name].lang = lang;
+  }
+}
+
+$("language-select").addEventListener("change", updateLanguageNote);
+
+function setCoverPreview(path, label) {
+  $("cover-pick-name").textContent = label;
+  $("cover-pick-preview").hidden = !path;
+  if (path) $("cover-pick-preview").src = assetUrl(path);
+}
+
+function openBookDialog(mode, book = null) {
+  const text = DIALOG_TEXT[mode];
+  const form = $("add-form");
+  form.reset();
+  Object.assign(dialogState, { mode, book, cover: null, store: mode === "store" ? book : null });
+
+  $("add-heading").textContent = text.heading;
+  $("add-intro").textContent = text.intro;
+  $("add-submit").textContent = text.submit;
+  $("add-error").hidden = true;
+  $("edit-note").hidden = mode !== "edit";
+  // Store books come with their link; a hand-added book gets one here.
+  $("link-field").hidden = mode !== "edit";
+  $("cover-keep-btn").hidden = true;
+  $("cover-pick-btn").textContent = mode === "add" ? "Choose cover image" : "Replace cover";
+
+  // In repair mode only the cover can change; the other fields are shown for context.
+  for (const name of ["title", "author", "pages", "language", "blurb"]) {
+    form.elements[name].disabled = mode === "repair";
+  }
+
+  fillWarnings($("add-notes"), mode === "store" ? book.notes : []);
+  // The book's own pictures: all the store's (the first is the cover until
+  // another is picked), or the ones a library book already has.
+  const pics = mode === "store" || mode === "edit" ? book.pictures ?? [] : [];
+  dialogState.pics = pics.map((p) => ({ path: p.path, thumb: p.thumb, url: p.url ?? "", use: true }));
+  dialogState.coverIdx = mode === "store" && pics.length ? 0 : -1;
+  dialogState.ocr = null;
+  $("ocr-note").hidden = true;
+  $("book-pics-field").hidden = mode === "repair";
+  $("ocr-file-btn").hidden = mode === "repair";
+  $("delete-book-btn").hidden = mode !== "edit";
+  renderBookPics();
+  dialogState.guideFrom = null;
+  dialogState.guideSuggestion = null;
+  guideToken++; // a check still running for the last form must not land here
+  showGuideTitle(mode === "store" ? book.approved_title : null);
+
+  if (book && mode !== "add") {
+    // Library books hold {value, source}; a store draft holds plain text.
+    const text = (f) => (typeof f === "string" ? f : f?.value ?? "");
+    for (const name of ["title", "author", "pages", "blurb"]) form.elements[name].value = text(book[name]);
+    form.elements.store_url.value = book.link ?? book.url ?? "";
+    form.elements.language.value = book.language ?? "en";
+  }
+  if (mode === "edit") {
+    setCoverPreview(book.cover_path, "Current cover. Leave it, or replace it with a better copy.");
+  } else if (mode === "store") {
+    dialogState.cover = book.cover;
+    setCoverPreview(book.cover, "The store's cover file, exactly as uploaded.");
+  } else {
+    setCoverPreview(null, mode === "repair" ? "No cover chosen yet." : "PNG, JPG or WebP. Copied as is.");
+  }
+  updateLanguageNote();
+  if (mode === "edit") checkGuideTitle();
+  $("add-dialog").showModal();
+  // Jump to the first empty field; from the store that is usually the author.
+  if (mode !== "repair") {
+    // An author in another script needs rewriting in English letters for the voice.
+    const needsWork = (f) => !f.value.trim() || (f.name === "author" && /(?=\p{L})\P{Script=Latin}/u.test(f.value));
+    const first = ["title", "author", "blurb"].map((n) => form.elements[n]).find(needsWork);
+    (first ?? form.elements.title).focus();
+  }
+}
+
+// ---------- Approved titles (TASNIF style guide) ----------
+// The guide lists the approved English title of each of the Promised
+// Messiah's (as) books. The form offers it; only the person's click changes
+// the title, and Undo puts their own text back.
+
+let guideToken = 0;
+
+function showGuideTitle(suggestion) {
+  const box = $("guide-title");
+  const from = dialogState.guideFrom;
+  if (from) {
+    $("guide-text").textContent = `Using the approved English title. You had “${from}”.`;
+    $("guide-btn").textContent = "Undo";
+    box.hidden = false;
+  } else if (suggestion) {
+    dialogState.guideSuggestion = suggestion;
+    $("guide-text").textContent = `The style guide's approved English title for ${suggestion.title} is “${suggestion.english}”.`;
+    $("guide-btn").textContent = "Use this title";
+    box.hidden = false;
+  } else {
+    box.hidden = true;
+  }
+}
+
+async function checkGuideTitle() {
+  if (dialogState.mode === "repair" || dialogState.guideFrom) return;
+  const token = ++guideToken;
+  const title = $("add-form").elements.title.value.trim();
+  if (!title) return showGuideTitle(null);
+  try {
+    const { suggestion } = await engine(["title-check"], JSON.stringify({ title }));
+    if (token === guideToken) showGuideTitle(suggestion);
+  } catch {
+    // The suggestion is a help, not a step; without it the form still works.
+    if (token === guideToken) showGuideTitle(null);
+  }
+}
+
+$("add-form").elements.title.addEventListener("change", () => {
+  // Typing over a title taken from the guide makes it the person's own again.
+  dialogState.guideFrom = null;
+  checkGuideTitle();
+});
+
+$("guide-btn").addEventListener("click", () => {
+  const field = $("add-form").elements.title;
+  if (dialogState.guideFrom) {
+    field.value = dialogState.guideFrom;
+    dialogState.guideFrom = null;
+    showGuideTitle(dialogState.guideSuggestion);
+  } else {
+    dialogState.guideFrom = field.value.trim();
+    field.value = dialogState.guideSuggestion.english;
+    showGuideTitle(null);
+  }
+  $("guide-btn").focus();
+});
+
+$("open-add").addEventListener("click", () => openBookDialog("add"));
+$("empty-add").addEventListener("click", () => openBookDialog("add"));
+$("edit-btn").addEventListener("click", () => openBookDialog("edit", state.selected));
+$("add-cancel").addEventListener("click", () => $("add-dialog").close());
+$("retry-load").addEventListener("click", () => loadLibrary());
+
+$("cover-pick-btn").addEventListener("click", async () => {
+  const path = await tauri.dialog.open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Cover image", extensions: ["png", "jpg", "jpeg", "webp"] }],
+  });
+  if (!path) return;
+  dialogState.cover = path;
+  setCoverPreview(path, path.split(/[\\/]/).pop());
+  $("cover-keep-btn").hidden = dialogState.mode !== "edit";
+});
+
+$("cover-keep-btn").addEventListener("click", () => {
+  dialogState.cover = null;
+  setCoverPreview(dialogState.book.cover_path, "Current cover. Leave it, or replace it with a better copy.");
+  $("cover-keep-btn").hidden = true;
+  $("cover-pick-btn").focus();
+});
+
+// ---------- Pictures of the book (milestone 7) ----------
+
+function renderBookPics() {
+  const { pics, coverIdx, mode } = dialogState;
+  const list = $("book-pics");
+  list.replaceChildren();
+  pics.forEach((p, i) => {
+    const isCover = i === coverIdx;
+    const n = i + 1;
+    const img = el("img", { src: assetUrl(p.thumb ?? p.path), alt: isCover ? `Picture ${n}, the cover` : `Picture ${n}`, loading: "lazy" });
+    const li = el("li", { className: [isCover && "is-cover", !p.use && !isCover && "is-off"].filter(Boolean).join(" ") }, img);
+    if (mode === "store") {
+      const radio = el("input", { type: "radio", name: "cover-choice", checked: isCover });
+      radio.addEventListener("change", () => {
+        dialogState.coverIdx = i;
+        dialogState.cover = p.path;
+        setCoverPreview(p.path, "Picked from the store's pictures, exactly as uploaded.");
+        renderBookPics();
+        $("book-pics").querySelectorAll('input[name="cover-choice"]')[i]?.focus();
+      });
+      li.append(el("label", {}, radio, "Cover"));
+    }
+    if (!isCover) {
+      const box = el("input", { type: "checkbox", checked: p.use });
+      box.addEventListener("change", () => {
+        p.use = box.checked;
+        li.classList.toggle("is-off", !p.use);
+      });
+      li.append(el("label", {}, box, "Use in videos"));
+    }
+    const read = el("button", { type: "button", className: "btn btn-quiet", textContent: "Read blurb" });
+    read.setAttribute("aria-label", `Read the blurb from picture ${n}`);
+    read.addEventListener("click", () => readBlurbFrom(p.path, read));
+    li.append(read);
+    list.append(li);
+  });
+  const others = pics.length - (coverIdx >= 0 ? 1 : 0);
+  $("book-pics-note").textContent = others > 0 || mode !== "store"
+    ? "Back cover and inside pages. Ticked pictures are kept with the book and shown whole in Behind the cover and Full scenes, before any stock picture."
+    : "The store has only the cover for this book. You can add photos of the back cover or inside pages.";
+}
+
+$("book-pics-add").addEventListener("click", async () => {
+  const picked = await tauri.dialog.open({
+    multiple: true,
+    directory: false,
+    filters: [{ name: "Pictures", extensions: ["jpg", "jpeg", "png", "webp"] }],
+  });
+  for (const path of [].concat(picked ?? [])) {
+    if (!dialogState.pics.some((p) => p.path === path)) dialogState.pics.push({ path, thumb: null, url: "", use: true });
+  }
+  renderBookPics();
+  $("book-pics-add").focus();
+});
+
+// ---------- Blurb from a photo ----------
+// The text goes into the form to be checked, never straight into a book, and
+// the book records that the blurb was read from a photo.
+
+async function readBlurbFrom(path, button) {
+  const field = $("add-form").elements.blurb;
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Reading…";
+  try {
+    const { text } = await engine(["read-blurb"], JSON.stringify({ path, language: $("language-select").value }));
+    if (!text.trim()) {
+      showOcrNote("No text was found in that picture.", false);
+      return;
+    }
+    dialogState.ocr = { before: field.value, text };
+    field.value = text;
+    showOcrNote("Read from a photo. Check every word against the picture before saving.", true);
+    field.focus();
+  } catch (err) {
+    showOcrNote(`The text could not be read: ${err}`, false);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+function showOcrNote(text, canUndo) {
+  $("ocr-note-text").textContent = text;
+  $("ocr-undo").hidden = !canUndo;
+  $("ocr-note").hidden = false;
+}
+
+$("ocr-undo").addEventListener("click", () => {
+  if (!dialogState.ocr) return;
+  const field = $("add-form").elements.blurb;
+  field.value = dialogState.ocr.before;
+  dialogState.ocr = null;
+  $("ocr-note").hidden = true;
+  field.focus();
+});
+
+$("ocr-file-btn").addEventListener("click", async () => {
+  const path = await tauri.dialog.open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Photo or screenshot", extensions: ["jpg", "jpeg", "png", "webp", "bmp"] }],
+  });
+  if (path) readBlurbFrom(path, $("ocr-file-btn"));
+});
+
+// ---------- Delete, with undo ----------
+
+let undoName = null;
+
+$("delete-book-btn").addEventListener("click", async () => {
+  const book = dialogState.book;
+  const title = book.title.value;
+  if (!confirm(`Delete “${title}” and its videos? You can undo this straight after.`)) return;
+  try {
+    const { restore } = await engine(["delete-book", book.book_id]);
+    $("add-dialog").close();
+    state.selected = null;
+    await loadLibrary();
+    undoName = restore;
+    $("undo-text").textContent = `Deleted “${title}”.`;
+    $("undo-bar").hidden = false;
+    $("undo-btn").focus();
+  } catch (err) {
+    $("add-error").textContent = `The book could not be deleted: ${err}`;
+    $("add-error").hidden = false;
+  }
+});
+
+$("undo-btn").addEventListener("click", async () => {
+  if (!undoName) return;
+  try {
+    const book = await engine(["restore-book", undoName]);
+    undoName = null;
+    $("undo-bar").hidden = true;
+    await loadLibrary(book.book_id);
+  } catch (err) {
+    $("undo-text").textContent = `It could not be brought back: ${err}`;
+  }
+});
+
+function validateBook(payload, mode) {
+  if (mode === "repair") return dialogState.cover ? null : "Choose the cover image first.";
+  const missing = ["title", "author", "blurb"].filter((k) => !payload[k]);
+  if (mode === "add" && !dialogState.cover) missing.push("cover image");
+  if (payload.pages && !/^\d+$/.test(payload.pages)) return "Pages must be a whole number, or left empty.";
+  return missing.length ? `Still needed: ${missing.join(", ")}.` : null;
+}
+
+$("add-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const { mode, book } = dialogState;
+  const form = new FormData(e.target);
+  const payload = Object.fromEntries(["title", "author", "pages", "blurb"].map((k) => [k, String(form.get(k) ?? "").trim()]));
+  if (mode === "edit") payload.store_url = String(form.get("store_url") ?? "").trim();
+  payload.language = $("language-select").value;
+  if (dialogState.guideFrom) payload.guide_from = dialogState.guideFrom;
+  if (dialogState.ocr) {
+    payload.blurb_note = payload.blurb === dialogState.ocr.text.trim()
+      ? "read from a photo"
+      : "read from a photo, then corrected by hand";
+  }
+  const keptPics = dialogState.pics
+    .filter((p, i) => p.use && i !== dialogState.coverIdx)
+    .map((p) => ({ path: p.path, url: p.url }));
+  const errorBox = $("add-error");
+
+  const problem = validateBook(payload, mode);
+  if (problem) {
+    errorBox.textContent = problem;
+    errorBox.hidden = false;
+    return;
+  }
+
+  const submit = $("add-submit");
+  submit.disabled = true;
+  submit.textContent = DIALOG_TEXT[mode].busy;
+  try {
+    let saved;
+    if (mode === "add" || mode === "store") {
+      const s = dialogState.store;
+      const store = s ? { url: s.url, isbn: s.isbn, title: s.title, author: s.author, pages: s.pages, blurb: s.blurb } : undefined;
+      saved = await engine(["add"], JSON.stringify({ ...payload, cover: dialogState.cover, store, pictures: keptPics }));
+    } else {
+      const changes = mode === "repair" ? {} : { ...payload, pictures: keptPics };
+      if (dialogState.cover) changes.cover = dialogState.cover;
+      saved = await engine(["update", book.book_id], JSON.stringify(changes));
+    }
+    $("add-dialog").close();
+    await loadLibrary(saved.book_id);
+  } catch (err) {
+    errorBox.textContent = String(err);
+    errorBox.hidden = false;
+  } finally {
+    submit.disabled = false;
+    submit.textContent = DIALOG_TEXT[mode].submit;
+  }
+});
+
+function fillLanguageSelect() {
+  const select = $("language-select");
+  const current = select.value;
+  select.replaceChildren(...Object.entries(state.languages).map(([code, name]) => el("option", { value: code, textContent: name })));
+  select.value = state.languages[current] ? current : "en";
+}
+
+// ---------- Store ----------
+
+function storeStatus(text, isError = false) {
+  const box = $("store-status");
+  box.textContent = text;
+  box.classList.toggle("is-error", isError);
+  box.hidden = !text;
+}
+
+async function openStore() {
+  try {
+    await invoke("open_store");
+    storeStatus("The store is open in its own window. On a book's page, press Use this book in Kitab Clipper.");
+  } catch (err) {
+    storeStatus(`The store window could not open: ${err}`, true);
+  }
+}
+
+$("open-store").addEventListener("click", openStore);
+$("empty-store").addEventListener("click", openStore);
+
+tauri.event.listen("store-book", async (e) => {
+  if ($("add-dialog").open && dialogState.mode !== "store") {
+    storeStatus("Finish or cancel the open form first, then press Use this book again.", true);
+    return;
+  }
+  storeStatus("Getting the book and its cover from the store…");
+  try {
+    const draft = await engine(["store-prepare"], JSON.stringify(e.payload));
+    storeStatus("");
+    if ($("add-dialog").open) $("add-dialog").close();
+    openBookDialog("store", draft);
+  } catch (err) {
+    storeStatus(String(err), true);
+  }
+});
+
+// ---------- Pictures ----------
+
+const LAYOUT_NOTES = {
+  cover: "The cover over a blurred copy of itself.",
+  behind: "The cover stays big. Slowly moving pictures that fit the words play behind it.",
+  scenes: "Title on the full cover, then full-screen pictures with a small cover in the corner, then the cover again.",
+};
+
+function updateLayoutNote() {
+  // Held-back pictures never appear in a video, so they do not count here.
+  const total = state.pictures ? state.pictures.pictures.filter((p) => !p.held_back).length : null;
+  for (const radio of document.querySelectorAll('input[name="layout"]')) {
+    if (radio.value !== "cover") radio.disabled = total === 0;
+  }
+  if (total === 0 && selectedLayout() !== "cover") document.querySelector('input[name="layout"][value="cover"]').checked = true;
+  $("layout-note").textContent =
+    total === 0 ? "No stock pictures yet. Add some under Pictures to use the other two looks." : LAYOUT_NOTES[selectedLayout()];
+}
+
+for (const radio of document.querySelectorAll('input[name="layout"]')) {
+  radio.addEventListener("change", () => {
+    localStorage.setItem("kc-layout", radio.value);
+    updateLayoutNote();
+  });
+}
+
+async function loadPictures() {
+  try {
+    state.pictures = await engine(["pictures"]);
+  } catch (err) {
+    state.pictures = null;
+    $("pictures-summary").textContent = `Pictures could not be loaded: ${err}`;
+  }
+  updateLayoutNote();
+  return state.pictures;
+}
+
+function pictureCard(p) {
+  const img = el("img", { src: assetUrl(p.thumb ?? p.path), alt: "", loading: "lazy", decoding: "async" });
+  if (p.origin === "pack") {
+    // The whole card is one button that opens the large viewer.
+    const open = el("button", { type: "button", className: "picture-open" }, img);
+    open.setAttribute("aria-label", `${pictureTitle(p)}${p.held_back ? ", held back" : ""}. Open to review.`);
+    open.addEventListener("click", () => openViewer(p.id));
+    const li = el("li", { className: p.held_back ? "is-held" : "" }, open);
+    if (p.held_back) li.append(el("span", { className: "held-badge", textContent: "Held back" }));
+    return li;
+  }
+  img.alt = p.tags.join(", ") || "Your picture";
+  const li = el("li", {}, img);
+  const tags = el("input", { value: p.tags.join(", "), type: "text", spellcheck: false });
+  tags.setAttribute("aria-label", `Tags for ${p.title || "your picture"}, separated by commas`);
+  tags.addEventListener("change", async () => {
+    try {
+      state.pictures = await engine(["retag-picture"], JSON.stringify({ id: p.id, tags: tags.value.split(",") }));
+      $("pictures-progress").textContent = "Tags saved.";
+    } catch (err) {
+      $("pictures-progress").textContent = String(err);
+    }
+  });
+  const remove = el("button", { type: "button", className: "btn remove", textContent: "Remove" });
+  remove.setAttribute("aria-label", `Remove ${p.title || "this picture"}`);
+  remove.addEventListener("click", async () => {
+    if (!confirm("Remove this picture from Kitab Clipper? The original file on your computer is not touched.")) return;
+    remove.disabled = true;
+    try {
+      state.pictures = await engine(["remove-picture", p.id]);
+      showPictures();
+    } catch (err) {
+      $("pictures-progress").textContent = String(err);
+      remove.disabled = false;
+    }
+  });
+  li.append(el("label", { className: "tags" }, tags), remove);
+  return li;
+}
+
+function showPictures() {
+  const data = state.pictures;
+  if (!data) return;
+  const own = data.pictures.filter((p) => p.origin === "own");
+  const pack = data.pictures.filter((p) => p.origin === "pack");
+  const held = data.held_back ?? 0;
+  $("pictures-summary").textContent =
+    `${own.length} of yours, ${pack.length} built in` +
+    (held ? `, ${held} held back from videos. ` : ". ") +
+    (data.matching === "meaning"
+      ? "Pictures are matched to what each sentence means, offline."
+      : "Pictures are matched by their tags.");
+  $("own-empty").hidden = own.length > 0;
+  $("own-grid").replaceChildren(...own.map(pictureCard));
+  $("pack-empty").hidden = pack.length > 0;
+  $("pack-grid").replaceChildren(...pack.map(pictureCard));
+  updateLayoutNote();
+}
+
+$("open-pictures").addEventListener("click", async () => {
+  $("pictures-progress").textContent = "";
+  $("pictures-problems").hidden = true;
+  $("pictures-dialog").showModal();
+  if (!state.pictures) await loadPictures();
+  showPictures();
+});
+$("pictures-close").addEventListener("click", () => $("pictures-dialog").close());
+
+// ---------- Picture viewer (review the built-in pack one by one) ----------
+
+let viewerId = null;
+
+// Titles come from Wikimedia and Openverse as recorded: drop "File:", file
+// endings and leftover HTML so they read as plain names.
+function pictureTitle(p) {
+  // DOMParser makes an inert document: nothing in the title can run or load.
+  const text = new DOMParser().parseFromString(p.title || "", "text/html").body.textContent || "";
+  const plain = text.replace(/^File:/i, "").replace(/\.(jpe?g|png|webp|tiff?)$/i, "").replace(/_/g, " ").trim();
+  return plain || p.file;
+}
+
+function packPictures() {
+  return (state.pictures?.pictures ?? []).filter((p) => p.origin === "pack");
+}
+
+function showViewer() {
+  const list = packPictures();
+  const i = list.findIndex((p) => p.id === viewerId);
+  if (i < 0) return $("viewer-dialog").close();
+  const p = list[i];
+  const url = assetUrl(p.path);
+  $("viewer-count").textContent = `Built-in picture ${i + 1} of ${list.length}`;
+  $("viewer-full").src = url;
+  $("viewer-full").alt = pictureTitle(p);
+  $("viewer-crop").src = url;
+  $("viewer-crop").alt = `${pictureTitle(p)}, as a video crops it`;
+  $("viewer-title").textContent = pictureTitle(p);
+  $("viewer-creator").textContent = p.creator || "Unknown";
+  $("viewer-license").textContent = p.license ? p.license.toUpperCase() : "Unknown";
+  $("viewer-source").textContent = p.source || "Unknown";
+  $("viewer-tags").textContent = p.tags.join(", ") || "None";
+  $("viewer-status").textContent = p.held_back ? "Held back: no video will use this picture." : "In use: videos may pick this picture.";
+  $("viewer-status").classList.toggle("is-held", p.held_back);
+  $("viewer-hold").textContent = p.held_back ? "Use in videos again" : "Hold back from videos";
+  $("viewer-hold").disabled = false;
+  $("viewer-prev").disabled = i === 0;
+  $("viewer-next").disabled = i === list.length - 1;
+}
+
+function openViewer(id) {
+  viewerId = id;
+  showViewer();
+  if (!$("viewer-dialog").open) $("viewer-dialog").showModal();
+  $("viewer-hold").focus();
+}
+
+function stepViewer(delta) {
+  const list = packPictures();
+  const next = list[list.findIndex((p) => p.id === viewerId) + delta];
+  if (next) {
+    viewerId = next.id;
+    showViewer();
+  }
+}
+
+$("viewer-prev").addEventListener("click", () => stepViewer(-1));
+$("viewer-next").addEventListener("click", () => stepViewer(1));
+$("viewer-close").addEventListener("click", () => $("viewer-dialog").close());
+// On the document, not the dialog, so the arrows work wherever focus sits.
+document.addEventListener("keydown", (e) => {
+  if (!$("viewer-dialog").open) return;
+  // Escape closes only the viewer, never the Pictures screen under it.
+  if (e.key === "Escape") { e.preventDefault(); $("viewer-dialog").close(); return; }
+  if (e.key === "ArrowLeft") { e.preventDefault(); stepViewer(-1); }
+  if (e.key === "ArrowRight") { e.preventDefault(); stepViewer(1); }
+});
+$("viewer-dialog").addEventListener("close", () => {
+  // Back to the same picture in the grid, so a long review keeps its place.
+  showPictures();
+  const at = packPictures().findIndex((p) => p.id === viewerId);
+  document.querySelectorAll("#pack-grid .picture-open")[at]?.focus();
+});
+
+$("viewer-hold").addEventListener("click", async () => {
+  const p = packPictures().find((x) => x.id === viewerId);
+  const btn = $("viewer-hold");
+  // Busy, not disabled: a disabled button drops keyboard focus out of the viewer.
+  if (!p || btn.getAttribute("aria-busy") === "true") return;
+  btn.setAttribute("aria-busy", "true");
+  $("viewer-status").textContent = "Saving…";
+  try {
+    state.pictures = await engine(["hold-back-picture"], JSON.stringify({ id: p.id, held_back: !p.held_back }));
+    showViewer();
+    updateLayoutNote();
+  } catch (err) {
+    $("viewer-status").textContent = `Could not save that: ${err}`;
+  } finally {
+    btn.removeAttribute("aria-busy");
+  }
+});
+
+$("add-pictures-btn").addEventListener("click", async () => {
+  const picked = await tauri.dialog.open({
+    multiple: true,
+    directory: false,
+    filters: [{ name: "Pictures", extensions: ["jpg", "jpeg", "png", "webp"] }],
+  });
+  const files = [].concat(picked ?? []);
+  if (!files.length) return;
+  const btn = $("add-pictures-btn");
+  btn.disabled = true;
+  $("pictures-progress").textContent = `Adding ${files.length} picture${files.length === 1 ? "" : "s"} and tagging them…`;
+  try {
+    const data = await engine(["add-pictures"], JSON.stringify({ files }));
+    state.pictures = data;
+    showPictures();
+    $("pictures-progress").textContent = data.added ? `Added ${data.added}. Check the tags; they help matching.` : "Nothing new was added.";
+    fillWarnings($("pictures-problems"), data.problems);
+  } catch (err) {
+    $("pictures-progress").textContent = String(err);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- Settings ----------
+
+async function loadSettings() {
+  try {
+    const s = await engine(["settings"]);
+    state.settings = s;
+    if (s.languages) {
+      state.languages = s.languages;
+      fillLanguageSelect();
+    }
+  } catch {
+    state.settings = null;
+  }
+}
+
+function showKeyStatus() {
+  const s = state.settings;
+  $("key-status").textContent = s?.google_key_set
+    ? `A key ending ${s.google_key_hint} is saved. Type a new one to replace it, or leave the box empty to keep it.`
+    : "Needed for Google Books lookups and translation. Without it, everything else still works offline.";
+  $("remove-key-btn").hidden = !s?.google_key_set;
+}
+
+$("open-settings").addEventListener("click", async () => {
+  $("settings-form").reset();
+  $("settings-error").hidden = true;
+  await loadSettings();
+  if (!state.settings) {
+    $("settings-error").textContent = "Settings could not be read. Saving will create them again.";
+    $("settings-error").hidden = false;
+  }
+  $("settings-form").elements.glossary.value = state.settings?.glossary ?? "";
+  $("settings-form").elements.outro_text.value = state.settings?.outro_text ?? "";
+  $("settings-form").elements.outro_spoken.checked = Boolean(state.settings?.outro_spoken);
+  showKeyStatus();
+  $("settings-dialog").showModal();
+});
+
+$("settings-cancel").addEventListener("click", () => $("settings-dialog").close());
+
+async function saveSettings(payload, button, busy) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = busy;
+  $("settings-error").hidden = true;
+  try {
+    state.settings = await engine(["save-settings"], JSON.stringify(payload));
+    return true;
+  } catch (err) {
+    $("settings-error").textContent = String(err);
+    $("settings-error").hidden = false;
+    return false;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+$("remove-key-btn").addEventListener("click", async (e) => {
+  if (!confirm("Remove the saved Google key? Lookups and translation stop working until you add one again.")) return;
+  if (await saveSettings({ google_api_key: "" }, e.currentTarget, "Removing…")) {
+    showKeyStatus();
+    $("settings-form").elements.google_api_key.focus();
+  }
+});
+
+$("settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target.elements;
+  const payload = { glossary: form.glossary.value, outro_text: form.outro_text.value, outro_spoken: form.outro_spoken.checked };
+  const key = form.google_api_key.value.trim();
+  if (key) payload.google_api_key = key;
+  if (await saveSettings(payload, $("settings-save"), "Saving…")) {
+    $("settings-dialog").close();
+    updateOutroNote();
+  }
+});
+
+// ---------- Movement and outro (milestone 8) ----------
+
+// What the outro will show for the open book, so nobody is surprised at the end.
+function updateOutroNote() {
+  const book = state.selected;
+  const text = (state.settings?.outro_text ?? "").trim();
+  const box = $("outro-check");
+  let note;
+  if (!book) note = "";
+  else if (book.link && text) note = `About 4 seconds: the cover, “Get it at” with the store link, and your line “${text}”`;
+  else if (book.link) note = "The cover and “Get it at” with the store link, read out as the site's name. About 3 seconds.";
+  else if (text) note = `This book has no store link, so the outro shows only your line. Add a link in Edit details.`;
+  else note = "No store link for this book and no outro text in Settings, so there is nothing to show. Add a link in Edit details.";
+  $("outro-note").textContent = box.checked ? note : "No outro on this video.";
+}
+
+for (const radio of document.querySelectorAll('input[name="motion"]')) {
+  radio.addEventListener("change", () => localStorage.setItem("kc-motion", radio.value));
+}
+$("outro-check").addEventListener("change", () => {
+  localStorage.setItem("kc-outro", $("outro-check").checked ? "on" : "off");
+  updateOutroNote();
+});
+
+// ---------- Start ----------
+
+applyTheme(localStorage.getItem("kc-theme") ?? "light");
+{
+  const saved = localStorage.getItem("kc-layout");
+  const radio = saved && document.querySelector(`input[name="layout"][value="${saved}"]`);
+  if (radio) radio.checked = true;
+}
+{
+  const motion = localStorage.getItem("kc-motion");
+  const radio = motion && document.querySelector(`input[name="motion"][value="${motion}"]`);
+  if (radio) radio.checked = true;
+  $("outro-check").checked = localStorage.getItem("kc-outro") !== "off";
+}
+loadPictures();
+loadSettings().then(updateOutroNote);
+loadLibrary();
+loadVoices();

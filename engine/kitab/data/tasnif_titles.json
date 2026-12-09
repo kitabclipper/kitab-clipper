@@ -1,0 +1,405 @@
+{
+ "source": "TASNIF Style Guide, Appendix B: Books of the Promised Messiah (pages 168 to 173). Rows 3 to 13 are not in the copy supplied; row 2 lost its English column.",
+ "books": [
+  {
+   "n": 1,
+   "title": "Barāhīn-e-Aḥmadiyya (Part I)",
+   "english": "Barāhīn-e-Aḥmadiyya (Part I)"
+  },
+  {
+   "n": 14,
+   "title": "Āsmānī Faiṣalah",
+   "english": "The Heavenly Verdict"
+  },
+  {
+   "n": 15,
+   "title": "Nishān-e-Āsmānī",
+   "english": "The Heavenly Sign"
+  },
+  {
+   "n": 16,
+   "title": "Eik ‘Īsā’ī kei Tīn Sawāl aur unkei Jawābāt",
+   "english": "Three Questions by a Christian and their Answers"
+  },
+  {
+   "n": 17,
+   "title": "Ā’īna-e-Kamālāt-e-Islām",
+   "english": "The Mirror of the Excellences of Islam"
+  },
+  {
+   "n": 18,
+   "title": "Barakātud-Du‘ā’",
+   "english": "The Blessings of Prayer"
+  },
+  {
+   "n": 19,
+   "title": "Ḥujjatul-Islām",
+   "english": "A Conclusive Argument in Favour of Islam"
+  },
+  {
+   "n": 20,
+   "title": "Sachchā’i kā Iẓhār",
+   "english": "An Exposition of the Truth"
+  },
+  {
+   "n": 21,
+   "title": "Jang-e-Muqaddas",
+   "english": "The Holy War"
+  },
+  {
+   "n": 22,
+   "title": "Shahādatul-Qur’ān",
+   "english": "Testimony of the Holy Quran"
+  },
+  {
+   "n": 23,
+   "title": "Tuḥfa-e-Baghdād",
+   "english": "A Gift for Baghdad"
+  },
+  {
+   "n": 24,
+   "title": "Karāmātuṣ-Ṣādiqīn",
+   "english": "The Miracles of the Truthful"
+  },
+  {
+   "n": 25,
+   "title": "Ḥamāmatul-Bushrā",
+   "english": "The Dove of Good News"
+  },
+  {
+   "n": 26,
+   "title": "Nūrul-Ḥaqq, Part 1",
+   "english": "The Light of Truth, Part 1"
+  },
+  {
+   "n": 27,
+   "title": "Nūrul-Ḥaqq, Part 2",
+   "english": "The Light of Truth, Part 2"
+  },
+  {
+   "n": 28,
+   "title": "Itmāmul-Ḥujjah",
+   "english": "The Conclusive Argument"
+  },
+  {
+   "n": 29,
+   "title": "Sirrul-Khilāfah",
+   "english": "The Reality of Khilafat"
+  },
+  {
+   "n": 30,
+   "title": "Anwārul-Islām",
+   "english": "The Light of Islam"
+  },
+  {
+   "n": 31,
+   "title": "Minanur-Raḥmān",
+   "english": "The Blessings of the Gracious God"
+  },
+  {
+   "n": 32,
+   "title": "Ḍiyā’ul-Ḥaqq",
+   "english": "The Torch of Truth"
+  },
+  {
+   "n": 33,
+   "title": "Nūrul-Qur’ān Part 1",
+   "english": "The Light of the Holy Quran Part 1"
+  },
+  {
+   "n": 34,
+   "title": "Nūrul-Qur’ān Part 2",
+   "english": "The Light of the Holy Quran Part 2"
+  },
+  {
+   "n": 35,
+   "title": "Mi‘yārul-Madhāhib",
+   "english": "The Criterion for Religions"
+  },
+  {
+   "n": 36,
+   "title": "Āryah Dharam",
+   "english": "The Aryah Faith"
+  },
+  {
+   "n": 37,
+   "title": "Satt Bachan",
+   "english": "The True Word"
+  },
+  {
+   "n": 38,
+   "title": "Islāmī Uṣūl kī Filasafī",
+   "english": "The Philosophy of the Teachings of Islam"
+  },
+  {
+   "n": 39,
+   "title": "Anjām-e-Ātham",
+   "english": "The Death of Atham"
+  },
+  {
+   "n": 40,
+   "title": "Sirāj-e-Munīr",
+   "english": "The Shining Lamp"
+  },
+  {
+   "n": 41,
+   "title": "Istiftā’",
+   "english": "An Inquiry"
+  },
+  {
+   "n": 42,
+   "title": "Ḥujjatullāh",
+   "english": "God’s Final Argument"
+  },
+  {
+   "n": 43,
+   "title": "Toḥfa-e-Qaiṣariyyah",
+   "english": "A Gift for the Queen"
+  },
+  {
+   "n": 44,
+   "title": "Jalsa-e-Aḥbāb",
+   "english": "A Gathering of Friends"
+  },
+  {
+   "n": 45,
+   "title": "Maḥmūd kī Āmīn",
+   "english": "Mahmud’s Amin"
+  },
+  {
+   "n": 46,
+   "title": "Sirāj-ud-Dīn ‘Īsā’ī kei Chār Sawāloń kā Jawāb",
+   "english": "Answers to the Four Questions by Siraj-ud-Din, a Christian"
+  },
+  {
+   "n": 47,
+   "title": "Kitābul-Bariyyah",
+   "english": "The Acquittal"
+  },
+  {
+   "n": 48,
+   "title": "Al-Balāgh yā Faryād-e-Dard",
+   "english": "The Message or A Cry of Anguish"
+  },
+  {
+   "n": 49,
+   "title": "Ḍarūratul-Imām",
+   "english": "The Need for the Imam"
+  },
+  {
+   "n": 50,
+   "title": "Najmul-Hudā",
+   "english": "The Guiding Star"
+  },
+  {
+   "n": 51,
+   "title": "Rāz-e-Ḥaqīqat",
+   "english": "A Hidden Truth"
+  },
+  {
+   "n": 52,
+   "title": "Kashful-Ghiṭā’",
+   "english": "The Truth Unveiled"
+  },
+  {
+   "n": 53,
+   "title": "Ayyāmuṣ-Ṣulḥ",
+   "english": "The Age of Peace"
+  },
+  {
+   "n": 54,
+   "title": "Ḥaqīqatul-Mahdī",
+   "english": "The True Nature of the Mahdi"
+  },
+  {
+   "n": 55,
+   "title": "Masīḥ Hindustān Meiń",
+   "english": "Jesus in India"
+  },
+  {
+   "n": 56,
+   "title": "Sitāra-e-Qaiṣarah",
+   "english": "The Star of Victoria"
+  },
+  {
+   "n": 57,
+   "title": "Tiryāqul-Qulūb",
+   "english": "The Elixir for the Hearts"
+  },
+  {
+   "n": 58,
+   "title": "Toḥfa-e-Ghaznaviyyah",
+   "english": "A Gift for Ghaznavi"
+  },
+  {
+   "n": 59,
+   "title": "Ro’idād-e-Jalsa-e-Du‘ā’",
+   "english": "The Proceedings of a Prayer Meeting"
+  },
+  {
+   "n": 60,
+   "title": "Khuṭbah Ilhāmiyyah",
+   "english": "The Revealed Sermon"
+  },
+  {
+   "n": 61,
+   "title": "Lujjatun-Nūr",
+   "english": "The Ocean of Light"
+  },
+  {
+   "n": 62,
+   "title": "Government Angrezī aur Jihād",
+   "english": "The British Government and Jihad"
+  },
+  {
+   "n": 63,
+   "title": "Toḥfa-e-Golarhviyyah",
+   "english": "A Gift for Golarvi"
+  },
+  {
+   "n": 64,
+   "title": "Arba‘īn",
+   "english": "The Forty (Divine Arguments Against all Opponents)"
+  },
+  {
+   "n": 65,
+   "title": "I‘jāzul-Masīḥ",
+   "english": "Miracle of the Messiah"
+  },
+  {
+   "n": 66,
+   "title": "Eik Ghalaṭī kā Izālah",
+   "english": "A Misconception Removed"
+  },
+  {
+   "n": 67,
+   "title": "Dāfi‘ul-Balā’ Wa Mi‘yāru Ahlil-Iṣṭifā’",
+   "english": "Defence Against the Calamity and a Criterion for the Elect of God"
+  },
+  {
+   "n": 68,
+   "title": "Al-Hudā wa-Tabṣiratu Limań-Yarā",
+   "english": "The Guidance, and Advice for those with Open Eyes"
+  },
+  {
+   "n": 69,
+   "title": "Nuzūlul-Masīḥ",
+   "english": "Descent of the Messiah"
+  },
+  {
+   "n": 70,
+   "title": "Gunāh sei Nijāt kyūṅ kar mil saktī hei?",
+   "english": "How to Attain Deliverance from Sin"
+  },
+  {
+   "n": 71,
+   "title": "‘Iṣmat-e-Anbiyā’",
+   "english": "The Honour of Prophets"
+  },
+  {
+   "n": 72,
+   "title": "Kashtī-e-Nūḥ",
+   "english": "Noah’s Ark"
+  },
+  {
+   "n": 73,
+   "title": "Tuḥfatun-Nadwah",
+   "english": "A Gift for Nadwah"
+  },
+  {
+   "n": 74,
+   "title": "I‘jāz-e-Aḥmadī",
+   "english": "The Miracle of Ahmad"
+  },
+  {
+   "n": 75,
+   "title": "Review bar Mubāḥathah Batālvī wa Chakrhālvī",
+   "english": "A Review of the Debate between Batalvi and Chakrhalvi"
+  },
+  {
+   "n": 76,
+   "title": "Mawāhibur-Raḥmān",
+   "english": "The Bounties of the Gracious One God"
+  },
+  {
+   "n": 77,
+   "title": "Nasīm-e-Da‘wat",
+   "english": "An Invitation"
+  },
+  {
+   "n": 78,
+   "title": "Sanātan Dharam",
+   "english": "The Sanatan Faith"
+  },
+  {
+   "n": 79,
+   "title": "Tadhkiratush-Shahādatain",
+   "english": "In the Memory of the Two Martyrs"
+  },
+  {
+   "n": 80,
+   "title": "Sīratul-Abdāl",
+   "english": "The Hallmarks of the Saints"
+  },
+  {
+   "n": 81,
+   "title": "Lecture Lahore",
+   "english": "Lecture Lahore"
+  },
+  {
+   "n": 82,
+   "title": "Lecture Sialkot",
+   "english": "Lecture Sialkot"
+  },
+  {
+   "n": 83,
+   "title": "Lecture Ludhiana",
+   "english": "Lecture Ludhiana"
+  },
+  {
+   "n": 84,
+   "title": "Al-Waṣiyyat",
+   "english": "The Will"
+  },
+  {
+   "n": 85,
+   "title": "Chashma-e-Masīḥī",
+   "english": "The Fountain of Christianity"
+  },
+  {
+   "n": 86,
+   "title": "Tajalliyyāt-e-Ilāhiyyah",
+   "english": "Divine Manifestations"
+  },
+  {
+   "n": 87,
+   "title": "Qadian kei Āryah aur Hamm",
+   "english": "Ahmadis and the Aryas of Qadian"
+  },
+  {
+   "n": 88,
+   "title": "Barāhīn-e-Aḥmadiyya (Part V)",
+   "english": "Barāhīn-e-Aḥmadiyya (Part V)"
+  },
+  {
+   "n": 89,
+   "title": "Ḥaqīqatul-Waḥī",
+   "english": "The Philosophy of Divine Revelation"
+  },
+  {
+   "n": 90,
+   "title": "Chashma-e-Ma‘rifat",
+   "english": "The Fountain of True Knowledge"
+  },
+  {
+   "n": 91,
+   "title": "Paighām-e-Ṣulḥ",
+   "english": "A Message of Peace"
+  },
+  {
+   "n": 92,
+   "title": "Aḥmadī aur Ghair Aḥmadī meiṅ kyā Farq hei",
+   "english": "The Advent of the Promised Messiah"
+  }
+ ]
+}

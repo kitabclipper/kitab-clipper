@@ -1,0 +1,20 @@
+# The person's own library, renders and settings (settings.json holds the Google key)
+/data/
+
+# Large downloads, added by hand (see README)
+/vendor/
+/models/
+/stock/
+/samples/
+/.venv/
+
+# Builds
+/src-tauri/target/
+/src-tauri/target-next/
+/src-tauri/gen/schemas/
+
+# Windows
+*.lnk
+__pycache__/
+*.pyc
+Thumbs.db

@@ -1,0 +1,430 @@
+"""JSON interface used by the desktop app.
+
+    python -m kitab.api <command> [args]
+
+Progress lines look like {"progress": "..."}. The last line is always
+{"ok": true, "data": ...} or {"ok": false, "error": "..."}.
+Commands that take structured input read one JSON object from stdin.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
+
+from . import google, paths, tasnif
+from .book import (
+    LANGUAGES,
+    Book,
+    CoverChanged,
+    NeedsTranslation,
+    Sourced,
+    Translation,
+    add_book,
+    load_book,
+    set_google_value,
+    set_translation,
+    update_book,
+)
+from .script import LENGTHS, build_script, split_sentences
+
+
+def _emit(obj: dict) -> None:
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _book_json(book: Book) -> dict:
+    data = asdict(book)
+    data["history"] = list(book.history)
+    data["cover_path"] = str(book.cover_path)
+    data["link"] = book.link
+    from .thumbs import thumb
+
+    data["pictures"] = [{"path": str(pth), "thumb": str(thumb(pth))} for pth in book.picture_paths()]
+    data["language_name"] = book.language_name
+    data["warnings"] = book.warnings()
+    edited = datetime.fromisoformat(book.edited_at).timestamp() if book.edited_at else 0
+    renders = []
+    for n in LENGTHS:
+        p = paths.RENDERS / book.book_id / f"{n}s" / f"{book.book_id}-{n}s.mp4"
+        if p.exists():
+            renders.append({"length": n, "path": str(p), "stale": p.stat().st_mtime < edited})
+    data["renders"] = renders
+    return data
+
+
+def cmd_list() -> list[dict]:
+    books = []
+    if paths.BOOKS.exists():
+        for folder in sorted(paths.BOOKS.iterdir()):
+            if (folder / "book.json").exists():
+                try:
+                    books.append(_book_json(load_book(folder.name)))
+                except CoverChanged as e:
+                    # Still editable: a new cover repairs it.
+                    b = load_book(folder.name, check_cover=False)
+                    books.append({"book_id": b.book_id, "error": str(e), "cover_changed": True,
+                                  "title": asdict(b.title), "author": asdict(b.author)})
+                except Exception as e:  # one bad record must not hide the rest
+                    books.append({"book_id": folder.name, "error": str(e)})
+    return books
+
+
+def cmd_add(payload: dict) -> dict:
+    # A book picked in the store window carries what the store said. Fields
+    # the person left as the store wrote them are labelled "from the store";
+    # anything they changed counts as entered by hand.
+    store = payload.get("store") or {}
+    url = store.get("url", "")
+
+    def field(name: str) -> Sourced:
+        value = str(payload.get(name, "")).strip()
+        original = str(store.get(name, "")).strip() if url else ""
+        if original and value == original:
+            return Sourced(value, "store", url)
+        if original:
+            return Sourced(value, "manual", "changed from the store's text")
+        return Sourced(value)
+
+    title = field("title")
+    blurb = field("blurb")
+    if payload.get("blurb_note"):
+        # Read from a photo of the book, and checked by the person.
+        blurb = Sourced(blurb.value, "manual", str(payload["blurb_note"]))
+    note = _guide_note(payload)
+    if note:
+        title = Sourced(title.value, "manual", note)
+
+    origin = None
+    if url:
+        origin = {"from": "store", "url": url}
+        if store.get("isbn"):
+            origin["isbn"] = store["isbn"]
+    book = add_book(
+        title=title,
+        author=field("author"),
+        pages=field("pages"),
+        blurb=blurb,
+        cover_source=Path(payload.get("cover", "")),
+        language=payload.get("language", "en"),
+        origin=origin,
+        # The store's other pictures the person kept, in the store's order.
+        pictures=[(Path(p["path"]), str(p.get("url", ""))) for p in payload.get("pictures") or []],
+    )
+    return _book_json(book)
+
+
+def cmd_store_prepare(payload: dict) -> dict:
+    from .store import prepare
+
+    return prepare(payload)
+
+
+def cmd_update(book_id: str, payload: dict) -> dict:
+    cover = payload.pop("cover", None)
+    pictures = payload.pop("pictures", None)
+    blurb_note = payload.pop("blurb_note", None)
+    note = _guide_note(payload)
+    notes = {"title": note} if note else {}
+    if blurb_note:
+        notes["blurb"] = str(blurb_note)
+    return _book_json(update_book(book_id, payload, Path(cover) if cover else None, notes, pictures))
+
+
+def cmd_read_blurb(payload: dict) -> dict:
+    """Text read from a picture, for the form only: the person checks it."""
+    from . import ocr
+
+    try:
+        return ocr.read_text(Path(str(payload["path"])), str(payload.get("language", "en")))
+    except ocr.OcrError as e:
+        raise ValueError(str(e)) from None
+
+
+def cmd_delete_book(book_id: str) -> dict:
+    from .book import delete_book
+
+    return {"restore": delete_book(book_id)}
+
+
+def cmd_restore_book(name: str) -> dict:
+    from .book import restore_book
+
+    return _book_json(load_book(restore_book(name), check_cover=False))
+
+
+def cmd_preview(book_id: str, length: int) -> dict:
+    """What would be spoken, estimated without running the voice."""
+    book = load_book(book_id)
+    try:
+        script = build_script(book, length)
+    except NeedsTranslation as e:
+        return {"blocked": str(e)}
+    return {
+        "intro": list(script.intro),
+        "kept": list(script.sentences),
+        "all": split_sentences(book.narration_blurb().value),
+    }
+
+
+def cmd_lookup(book_id: str) -> list[dict]:
+    book = load_book(book_id)
+    # The store's ISBN finds the exact edition; title and author are the fallback.
+    isbn = next((h.get("isbn") for h in book.history if h.get("isbn")), "")
+    if isbn:
+        found = google.lookup_isbn(isbn)
+        if found:
+            return found
+    title = book.translation.title if book.translation and book.translation.title else book.title.value
+    return google.lookup_book(title, book.author.value)
+
+
+def cmd_use_google(payload: dict) -> dict:
+    return _book_json(set_google_value(payload["book_id"], payload["field"], payload["value"], payload["volume_id"]))
+
+
+def cmd_translate(book_id: str) -> dict:
+    book = load_book(book_id)
+    if book.language == "en":
+        raise ValueError("This book is already in English.")
+    glossary = google.load_settings().get("glossary", "")
+    title, blurb = google.translate([book.title.value, book.blurb.value], book.language, glossary)
+    engine = "google"
+    # One of the Promised Messiah's (as) books gets its approved English
+    # title, whatever wording Google chose. Still reviewed before approval.
+    approved = tasnif.match(book.title.value) or tasnif.match(title)
+    if approved and title != approved.english:
+        title = approved.english
+        engine = f"google, title from the {tasnif.SOURCE_NOTE}"
+    t = Translation(title=title, blurb=blurb, from_lang=book.language, engine=engine, approved=False)
+    return _book_json(set_translation(book_id, t, "translated with Google"))
+
+
+def cmd_title_check(payload: dict) -> dict:
+    """The approved English title for this title, if the style guide has one."""
+    return {"suggestion": tasnif.suggestion(str(payload.get("title", "")))}
+
+
+def _guide_note(payload: dict) -> str | None:
+    """Note for a title the person took from the style guide's suggestion.
+
+    The form sends the title it replaced; the engine checks that the new
+    title really is that book's approved one before saying so.
+    """
+    replaced = str(payload.get("guide_from", "")).strip()
+    match = tasnif.match(replaced) if replaced else None
+    if match and str(payload.get("title", "")).strip() == match.english:
+        return f"approved English title for “{replaced}” ({tasnif.SOURCE_NOTE})"
+    return None
+
+
+def cmd_save_translation(payload: dict) -> dict:
+    """The person's reviewed version of the translation, optionally approved."""
+    book = load_book(payload["book_id"])
+    if not book.translation:
+        raise ValueError("Translate the book first.")
+    title, blurb = payload["title"].strip(), payload["blurb"].strip()
+    if not blurb:
+        raise ValueError("The English blurb cannot be empty.")
+    edited = title != book.translation.title or blurb != book.translation.blurb
+    t = Translation(
+        title=title,
+        blurb=blurb,
+        from_lang=book.language,
+        engine=book.translation.engine if not edited else f"{book.translation.engine}, corrected by hand",
+        approved=bool(payload.get("approved")),
+    )
+    note = "translation approved" if t.approved else "translation saved"
+    return _book_json(set_translation(book.book_id, t, note))
+
+
+def cmd_settings_get() -> dict:
+    return {**google.public_settings(), "languages": LANGUAGES}
+
+
+def cmd_settings_set(payload: dict) -> dict:
+    changes = {}
+    if "google_api_key" in payload:
+        changes["google_api_key"] = payload["google_api_key"].strip()
+    if "glossary" in payload:
+        changes["glossary"] = payload["glossary"]
+    if "outro_text" in payload:
+        changes["outro_text"] = str(payload["outro_text"]).strip()[:200]
+    if "outro_spoken" in payload:
+        changes["outro_spoken"] = bool(payload["outro_spoken"])
+    google.save_settings(changes)
+    return cmd_settings_get()
+
+
+def cmd_voice_samples(payload: dict) -> dict:
+    """The same lines read by every male candidate, for choosing by ear."""
+    import hashlib
+    from .voice import MALE_CANDIDATES, KokoroVoice
+
+    lines = []
+    if payload.get("book_id"):
+        book = load_book(str(payload["book_id"]))
+        if book.language == "en" or book.translation:
+            all_lines = split_sentences(book.narration_blurb().value)
+            # About 15 seconds of reading: enough to judge, quick to make 12 times.
+            for line in all_lines:
+                if lines and len(" ".join(lines + [line]).split()) > 45:
+                    break
+                lines.append(line)
+    if not lines:
+        lines = ["Every book carries a voice of its own.", "This one asks a question that has stayed with readers for a century."]
+    key = hashlib.sha1(" | ".join(lines).encode("utf-8")).hexdigest()[:12]
+    out_dir = paths.DATA / "voice-samples" / key
+    samples = []
+    for i, (spec, label) in enumerate(MALE_CANDIDATES.items(), 1):
+        wav = out_dir / (spec.replace(":", "-").replace("+", "_") + ".wav")
+        if not wav.exists():
+            _emit({"progress": f"Reading with voice {i} of {len(MALE_CANDIDATES)}: {label}"})
+            KokoroVoice(spec).speak(lines, wav)
+        samples.append({"id": spec, "label": label, "path": str(wav)})
+    return {"text": " ".join(lines), "samples": samples}
+
+
+def cmd_voices() -> list[dict]:
+    from .voice import MALE_CANDIDATES, voice_label, voice_names
+
+    # English voices only for now; the "santa" voices are a seasonal novelty.
+    plain = [v for v in voice_names() if v[:2] in ("af", "am", "bf", "bm") and "santa" not in v]
+    blends = [v for v in MALE_CANDIDATES if "+" in v]
+    return [{"id": v, "label": voice_label(v), "group": "blend" if "+" in v else v[:2]} for v in blends + plain]
+
+
+def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover", motion: str = "gentle", outro: str = "on") -> dict:
+    from .pipeline import make_video
+    from .voice import KokoroVoice
+
+    settings = google.load_settings()
+    outro_opts = None
+    if outro == "on":
+        outro_opts = {"note": settings.get("outro_text", ""), "speak_note": bool(settings.get("outro_spoken"))}
+    _emit({"progress": "Loading the voice"})
+    result = make_video(book_id, length, KokoroVoice(voice_name), on_progress=lambda s: _emit({"progress": s}),
+                        layout=layout, motion=motion, outro=outro_opts)
+    return {
+        "video": str(result.video),
+        "seconds": round(result.seconds, 1),
+        "script": result.script.text,
+        "warnings": result.warnings,
+        "layout": layout,
+        "pictures": [p.to_json() for p in result.pictures],
+    }
+
+
+def cmd_pictures() -> dict:
+    from . import clip, stock
+
+    pics = stock.library(include_held_back=True)
+    return {
+        "pictures": [p.to_json() for p in pics],
+        "own": sum(p.origin == "own" for p in pics),
+        "pack": sum(p.origin == "pack" for p in pics),
+        "held_back": sum(p.held_back for p in pics),
+        "matching": "meaning" if clip.available() else "tags",
+    }
+
+
+def cmd_add_pictures(payload: dict) -> dict:
+    from . import stock
+
+    files = [Path(f) for f in payload.get("files", [])]
+    if files:
+        _emit({"progress": f"Adding {len(files)} picture{'s' if len(files) != 1 else ''}"})
+    added, problems = stock.add_own(files)
+    return {**cmd_pictures(), "added": len(added), "problems": problems}
+
+
+def cmd_hold_back_picture(payload: dict) -> dict:
+    from . import stock
+
+    stock.set_held_back(str(payload["id"]), bool(payload.get("held_back", True)))
+    return cmd_pictures()
+
+
+def cmd_remove_picture(picture_id: str) -> dict:
+    from . import stock
+
+    stock.remove_own(picture_id)
+    return cmd_pictures()
+
+
+def cmd_retag_picture(payload: dict) -> dict:
+    from . import stock
+
+    stock.set_tags(payload["id"], payload.get("tags", []))
+    return cmd_pictures()
+
+
+def main(argv: list[str]) -> int:
+    def stdin_json() -> dict:
+        return json.loads(sys.stdin.read() or "{}")
+
+    try:
+        cmd, *args = argv
+        if cmd == "list":
+            data = cmd_list()
+        elif cmd == "add":
+            data = cmd_add(stdin_json())
+        elif cmd == "store-prepare":
+            data = cmd_store_prepare(stdin_json())
+        elif cmd == "title-check":
+            data = cmd_title_check(stdin_json())
+        elif cmd == "update":
+            data = cmd_update(args[0], stdin_json())
+        elif cmd == "preview":
+            data = cmd_preview(args[0], int(args[1]))
+        elif cmd == "lookup":
+            data = cmd_lookup(args[0])
+        elif cmd == "use-google":
+            data = cmd_use_google(stdin_json())
+        elif cmd == "translate":
+            data = cmd_translate(args[0])
+        elif cmd == "save-translation":
+            data = cmd_save_translation(stdin_json())
+        elif cmd == "settings":
+            data = cmd_settings_get()
+        elif cmd == "save-settings":
+            data = cmd_settings_set(stdin_json())
+        elif cmd == "read-blurb":
+            data = cmd_read_blurb(stdin_json())
+        elif cmd == "delete-book":
+            data = cmd_delete_book(args[0])
+        elif cmd == "restore-book":
+            data = cmd_restore_book(args[0])
+        elif cmd == "voices":
+            data = cmd_voices()
+        elif cmd == "voice-samples":
+            data = cmd_voice_samples(stdin_json())
+        elif cmd == "render":
+            data = cmd_render(args[0], int(args[1]), args[2], *args[3:6])
+        elif cmd == "pictures":
+            data = cmd_pictures()
+        elif cmd == "add-pictures":
+            data = cmd_add_pictures(stdin_json())
+        elif cmd == "hold-back-picture":
+            data = cmd_hold_back_picture(stdin_json())
+        elif cmd == "remove-picture":
+            data = cmd_remove_picture(args[0])
+        elif cmd == "retag-picture":
+            data = cmd_retag_picture(stdin_json())
+        else:
+            raise ValueError(f"unknown command {cmd!r}")
+    except Exception as e:
+        _emit({"ok": False, "error": str(e)})
+        return 1
+    _emit({"ok": True, "data": data})
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdin.reconfigure(encoding="utf-8")
+    raise SystemExit(main(sys.argv[1:]))
