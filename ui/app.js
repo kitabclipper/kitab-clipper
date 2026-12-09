@@ -20,6 +20,7 @@ const state = {
 const RTL = new Set(["ur", "ar", "fa"]);
 
 const VOICE_GROUPS = {
+  plugin: "Added voices",
   blend: "Blends, male",
   af: "American, female",
   am: "American, male",
@@ -132,6 +133,7 @@ function selectBook(id) {
   if (!book) return;
   state.selected = book;
   updateOutroNote();
+  updateOwnVoice();
   for (const item of document.querySelectorAll(".book-item")) {
     item.setAttribute("aria-current", String(item.dataset.id === id));
   }
@@ -218,7 +220,9 @@ async function loadVoices() {
   }
   const groups = {};
   for (const v of state.voices) (groups[v.group] ??= []).push(v);
-  select.replaceChildren();
+  select.replaceChildren(
+    el("optgroup", { label: "Your voice" }, el("option", { value: "recording", textContent: "My own recording" })),
+  );
   for (const [group, voices] of Object.entries(groups)) {
     const og = el("optgroup", { label: VOICE_GROUPS[group] ?? group });
     for (const v of voices) og.append(el("option", { value: v.id, textContent: v.label }));
@@ -227,6 +231,7 @@ async function loadVoices() {
   select.value = localStorage.getItem("kc-voice") ?? DEFAULT_VOICE;
   if (!select.value) select.value = DEFAULT_VOICE;
   select.disabled = false;
+  updateOwnVoice();
 }
 
 $("voice-select").addEventListener("change", (e) => localStorage.setItem("kc-voice", e.target.value));
@@ -281,6 +286,316 @@ $("voices-close").addEventListener("click", () => {
   $("voices-dialog").close();
 });
 
+// ---------- Your own voice (milestone 9: record with a teleprompter) ----------
+
+// The take for the open book and length, as the engine reports it:
+// {state: none|fits|quicken|too_long|outdated, script, room, seconds, over, audio}
+let ownVoice = null;
+let ownVoiceToken = 0;
+
+const usingOwnVoice = () => $("voice-select").value === "recording";
+const outroSetting = () => ($("outro-check").checked ? "on" : "off");
+
+function secs(n) {
+  return `${Number(n).toFixed(1)} seconds`;
+}
+
+function ownVoiceMessage(s) {
+  const len = selectedLength();
+  switch (s.state) {
+    case "none":
+      return `No recording of this book for ${len} seconds yet. The teleprompter shows exactly what to read, with room for ${secs(s.room)}.`;
+    case "fits":
+      return `Your recording: ${secs(s.seconds)}. It fits.`;
+    case "quicken":
+      return `Your recording: ${secs(s.seconds)}, ${secs(s.over)} over. It will be played slightly faster to fit, with your pitch kept.`;
+    case "too_long":
+      return `Your recording is ${secs(s.over)} too long for a ${len}-second video. Record again a little faster, or choose a longer video.`;
+    case "outdated":
+      return "The words changed since you recorded: the blurb was edited, or the outro was switched. Record again so your voice matches the captions.";
+    default:
+      return "";
+  }
+}
+
+const ownVoiceReady = () => !usingOwnVoice() || ["fits", "quicken"].includes(ownVoice?.state);
+
+async function updateOwnVoice() {
+  const panel = $("own-voice");
+  panel.hidden = !usingOwnVoice() || !state.selected;
+  $("compare-voices").hidden = usingOwnVoice();
+  if (panel.hidden) {
+    updateRenderLabel();
+    return;
+  }
+  const token = ++ownVoiceToken;
+  $("own-voice-status").textContent = "Checking your recording…";
+  try {
+    const s = await engine(["recording-status"], JSON.stringify({
+      book_id: state.selected.book_id, length: selectedLength(), outro: outroSetting(),
+    }));
+    if (token !== ownVoiceToken) return; // the book or length changed meanwhile
+    ownVoice = s;
+    $("own-voice-status").textContent = ownVoiceMessage(s);
+    $("own-voice-status").classList.toggle("is-error", ["too_long", "outdated"].includes(s.state));
+    const audio = $("own-voice-audio");
+    audio.hidden = !s.audio || s.state === "outdated";
+    if (!audio.hidden) audio.src = `${assetUrl(s.audio)}?v=${Date.now()}`;
+    $("record-btn").textContent = s.state === "none" ? "Record with teleprompter" : "Record again";
+  } catch (err) {
+    if (token !== ownVoiceToken) return;
+    ownVoice = null;
+    $("own-voice-status").textContent = String(err);
+    $("own-voice-status").classList.add("is-error");
+  }
+  updateRenderLabel();
+}
+
+$("voice-select").addEventListener("change", updateOwnVoice);
+$("outro-check").addEventListener("change", updateOwnVoice);
+for (const radio of document.querySelectorAll('input[name="length"]')) radio.addEventListener("change", updateOwnVoice);
+
+async function saveTake(payload, busyTarget) {
+  busyTarget.textContent = "Saving your recording…";
+  const s = await engine(["save-recording"], JSON.stringify({
+    book_id: state.selected.book_id, length: selectedLength(), outro: outroSetting(), ...payload,
+  }));
+  await updateOwnVoice();
+  return s;
+}
+
+$("record-file-btn").addEventListener("click", async () => {
+  const path = await tauri.dialog.open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Recording", extensions: ["mp3", "m4a", "wav", "webm", "ogg", "opus", "aac", "flac", "mp4"] }],
+  });
+  if (!path) return;
+  const button = $("record-file-btn");
+  button.setAttribute("aria-busy", "true");
+  try {
+    await saveTake({ path }, $("own-voice-status"));
+  } catch (err) {
+    $("own-voice-status").textContent = String(err);
+    $("own-voice-status").classList.add("is-error");
+  } finally {
+    button.removeAttribute("aria-busy");
+  }
+});
+
+// ----- The teleprompter -----
+
+const prompter = {
+  phase: "idle", // idle | countdown | recording | review | saving
+  stream: null,
+  recorder: null,
+  chunks: [],
+  blob: null,
+  started: 0,
+  raf: 0,
+  pace: 1,
+  audioCtx: null,
+  analyser: null,
+  countdown: 0,
+};
+
+function prompterSet(phase) {
+  prompter.phase = phase;
+  const main = $("prompter-main");
+  main.disabled = phase === "saving";
+  main.textContent = {
+    idle: "Start recording",
+    countdown: "Cancel",
+    recording: "Stop",
+    review: "Use this take",
+    saving: "Saving…",
+  }[phase];
+  main.classList.toggle("is-live", phase === "recording");
+  $("prompter-retry").hidden = phase !== "review";
+  $("prompter-playback").hidden = phase !== "review";
+  $("prompter-count").hidden = phase !== "countdown";
+}
+
+function prompterClock(elapsed) {
+  const room = ownVoice?.room ?? 0;
+  const clock = $("prompter-clock");
+  clock.textContent = `${elapsed.toFixed(1)} of ${room.toFixed(1)} seconds`;
+  clock.classList.toggle("is-over", elapsed > room);
+}
+
+function stopMic() {
+  cancelAnimationFrame(prompter.raf);
+  prompter.stream?.getTracks().forEach((t) => t.stop());
+  prompter.stream = null;
+  prompter.audioCtx?.close();
+  prompter.audioCtx = null;
+  prompter.analyser = null;
+  $("mic-level").style.width = "0%";
+}
+
+function micError(err) {
+  const name = err?.name ?? "";
+  if (name === "NotAllowedError") return "Microphone access was blocked. Allow it when Windows asks, or use an audio file instead.";
+  if (name === "NotFoundError") return "No microphone was found. Plug one in, or use an audio file recorded on your phone.";
+  return `The microphone could not start: ${err?.message ?? err}`;
+}
+
+async function openPrompter() {
+  if (!ownVoice?.script) await updateOwnVoice();
+  if (!ownVoice?.script) return;
+  const text = $("prompter-text");
+  text.replaceChildren(...ownVoice.script.map((line) => el("p", { textContent: line })));
+  text.scrollTop = 0;
+  $("prompter-hint").textContent =
+    `Read at a calm, natural pace. The words scroll on their own; use Slower or Faster, or scroll yourself. You have ${secs(ownVoice.room)}.` +
+    (ownVoice.dropped ? ` The last ${ownVoice.dropped} sentence(s) of the blurb are left out to fit.` : "");
+  $("prompter-error").hidden = true;
+  prompter.pace = 1;
+  prompterClock(0);
+  prompterSet("idle");
+  $("prompter-dialog").showModal();
+  $("prompter-main").focus();
+}
+
+$("record-btn").addEventListener("click", openPrompter);
+
+async function startCountdown() {
+  $("prompter-error").hidden = true;
+  try {
+    prompter.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (err) {
+    $("prompter-error").textContent = micError(err);
+    $("prompter-error").hidden = false;
+    return;
+  }
+  // The level meter shows the microphone hears you before you start.
+  prompter.audioCtx = new AudioContext();
+  prompter.analyser = prompter.audioCtx.createAnalyser();
+  prompter.analyser.fftSize = 1024;
+  prompter.audioCtx.createMediaStreamSource(prompter.stream).connect(prompter.analyser);
+  $("prompter-text").scrollTop = 0;
+  prompterSet("countdown");
+  prompter.countdown = 3;
+  const tick = () => {
+    if (prompter.phase !== "countdown") return;
+    if (prompter.countdown === 0) return startRecording();
+    $("prompter-count").textContent = String(prompter.countdown);
+    prompter.countdown -= 1;
+    setTimeout(tick, 800);
+  };
+  tick();
+  meterLoop();
+}
+
+function meterLoop() {
+  const buf = new Float32Array(1024);
+  let last = performance.now();
+  const frame = (now) => {
+    if (!prompter.analyser) return;
+    prompter.analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    const level = Math.min(1, Math.sqrt(sum / buf.length) * 6);
+    $("mic-level").style.width = `${Math.round(level * 100)}%`;
+    if (prompter.phase === "recording") {
+      const elapsed = (now - prompter.started) / 1000;
+      prompterClock(elapsed);
+      // Scroll at the pace that reaches the last line as the time runs out;
+      // added step by step, so scrolling by hand simply moves it along.
+      const text = $("prompter-text");
+      const room = Math.max(1, ownVoice.room - 1);
+      const travel = text.scrollHeight - text.clientHeight;
+      text.scrollTop += (travel / room) * prompter.pace * ((now - last) / 1000);
+    }
+    last = now;
+    prompter.raf = requestAnimationFrame(frame);
+  };
+  prompter.raf = requestAnimationFrame(frame);
+}
+
+function startRecording() {
+  const type = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+  prompter.chunks = [];
+  prompter.recorder = new MediaRecorder(prompter.stream, type ? { mimeType: type } : {});
+  prompter.recorder.ondataavailable = (e) => e.data.size && prompter.chunks.push(e.data);
+  prompter.recorder.onstop = () => {
+    prompter.blob = new Blob(prompter.chunks, { type: prompter.recorder.mimeType || "audio/webm" });
+    stopMic();
+    $("prompter-playback").src = URL.createObjectURL(prompter.blob);
+    prompterSet("review");
+    $("prompter-main").focus();
+  };
+  prompter.recorder.start(250);
+  prompter.started = performance.now();
+  prompterSet("recording");
+}
+
+function cancelTake() {
+  if (prompter.recorder?.state === "recording") {
+    prompter.recorder.onstop = null;
+    prompter.recorder.stop();
+  }
+  stopMic();
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+$("prompter-main").addEventListener("click", async () => {
+  switch (prompter.phase) {
+    case "idle":
+      return startCountdown();
+    case "countdown":
+      cancelTake();
+      return prompterSet("idle");
+    case "recording":
+      return prompter.recorder.stop();
+    case "review": {
+      prompterSet("saving");
+      try {
+        const audio = await blobToBase64(prompter.blob);
+        const s = await saveTake({ audio, ext: "webm" }, $("prompter-hint"));
+        if (s.state === "too_long") {
+          $("prompter-error").textContent = ownVoiceMessage(s);
+          $("prompter-error").hidden = false;
+          prompterSet("review");
+          return;
+        }
+        $("prompter-dialog").close();
+      } catch (err) {
+        $("prompter-error").textContent = String(err);
+        $("prompter-error").hidden = false;
+        prompterSet("review");
+      }
+    }
+  }
+});
+
+$("prompter-retry").addEventListener("click", () => {
+  $("prompter-playback").pause();
+  prompterClock(0);
+  prompterSet("idle");
+  startCountdown();
+});
+
+$("prompter-slower").addEventListener("click", () => (prompter.pace = Math.max(0.5, prompter.pace * 0.85)));
+$("prompter-faster").addEventListener("click", () => (prompter.pace = Math.min(2, prompter.pace * 1.15)));
+
+$("prompter-close").addEventListener("click", () => $("prompter-dialog").close());
+$("prompter-dialog").addEventListener("close", () => {
+  cancelTake();
+  $("prompter-playback").pause();
+  prompterSet("idle");
+});
+
 // ---------- Render ----------
 
 function updateRenderLabel() {
@@ -288,7 +603,10 @@ function updateRenderLabel() {
     ? "Making the video…"
     : state.blocked
       ? "Approve the translation first"
-      : `Make ${selectedLength()}-second video`;
+      : !ownVoiceReady()
+        ? "Record your voice first"
+        : `Make ${selectedLength()}-second video`;
+  $("render-btn").disabled = state.blocked || state.rendering || !ownVoiceReady();
 }
 
 function setBlocked(blocked) {

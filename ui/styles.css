@@ -530,3 +530,32 @@ fieldset.field > legend, .blurb-head label { font-weight: 600; font-size: 13px; 
 
 .check-field { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; font-size: 14px; cursor: pointer; }
 .check-field input { width: 20px; height: 20px; accent-color: var(--accent, currentColor); }
+
+/* ---------- Your own voice and the teleprompter ---------- */
+
+.own-voice { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--rule); border-radius: var(--radius-md); background: var(--surface); }
+.own-voice-status { margin: 0; font-size: 14px; line-height: 1.5; }
+.own-voice-status.is-error { color: var(--error-ink); }
+.own-voice audio { width: 100%; }
+.own-voice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.prompter-dialog { width: min(760px, 94vw); }
+.prompter-window { position: relative; margin: 12px 0; border-radius: var(--radius-md); background: #15110e; overflow: hidden; }
+/* The words start on the reading line, a third of the way down, and the last
+   line can scroll up to it. Light on near-black is easiest to read at speed. */
+.prompter-text { --ph: min(46vh, 420px); height: var(--ph); overflow-y: auto; padding: calc(var(--ph) * 0.3) 32px calc(var(--ph) * 0.7); color: #f5eee2; font-family: var(--serif); font-size: 30px; line-height: 1.55; scrollbar-width: thin; }
+.prompter-text p { margin: 0 0 0.9em; }
+.prompter-text:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.prompter-guide { position: absolute; left: 0; right: 0; top: 30%; height: 1.55em; font-size: 30px; border-left: 6px solid #e2b65c; background: rgba(226, 182, 92, 0.08); pointer-events: none; }
+.prompter-count { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; font: 700 120px/1 var(--serif); color: #e2b65c; background: rgba(21, 17, 14, 0.72); }
+.prompter-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.mic-meter { flex: 1 1 140px; height: 8px; border-radius: 4px; background: var(--rule); overflow: hidden; }
+.mic-meter span { display: block; height: 100%; width: 0; background: var(--gilt); transition: width 80ms linear; }
+.prompter-clock { margin: 0; font-variant-numeric: tabular-nums; font-size: 14px; color: var(--ink-soft); min-width: 150px; }
+.prompter-clock.is-over { color: var(--error-ink); font-weight: 600; }
+.prompter-pace { display: flex; gap: 6px; }
+.btn-small { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+.prompter-dialog audio { width: 100%; margin-top: 8px; }
+.btn.is-live { background: var(--error-ink); border-color: var(--error-ink); color: var(--paper); }
+
+@media (prefers-reduced-motion: reduce) { .mic-meter span { transition: none; } }

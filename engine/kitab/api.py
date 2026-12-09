@@ -135,6 +135,47 @@ def cmd_update(book_id: str, payload: dict) -> dict:
     return _book_json(update_book(book_id, payload, Path(cover) if cover else None, notes, pictures))
 
 
+def _recording_args(payload: dict):
+    from .book import load_book
+
+    book = load_book(payload["book_id"], check_cover=False)
+    length = int(payload["length"])
+    if length not in (30, 45, 60):
+        raise ValueError("length must be 30, 45 or 60")
+    outro = payload.get("outro", "on") == "on"
+    note = google.load_settings().get("outro_text", "") if outro else ""
+    return book, length, outro, note
+
+
+def cmd_recording_status(payload: dict) -> dict:
+    """The words to read for this book and length, and the state of any take."""
+    from . import recording
+
+    return recording.status(*_recording_args(payload))
+
+
+def cmd_save_recording(payload: dict) -> dict:
+    """Keep a take: recorded in the app (base64 audio) or chosen from a file."""
+    import base64
+    import tempfile
+
+    from . import recording
+
+    book, length, outro, note = _recording_args(payload)
+    if payload.get("path"):
+        source = Path(payload["path"])
+        if not source.is_file():
+            raise ValueError("That file could not be found.")
+        return recording.save(book, length, source, outro, note)
+    data = base64.b64decode(payload["audio"])
+    if len(data) > 60 * 1024 * 1024:
+        raise ValueError("That recording is too large.")
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / ("take." + str(payload.get("ext", "webm")).strip(".")[:5])
+        source.write_bytes(data)
+        return recording.save(book, length, source, outro, note)
+
+
 def cmd_read_blurb(payload: dict) -> dict:
     """Text read from a picture, for the form only: the person checks it."""
     from . import ocr
@@ -263,7 +304,7 @@ def cmd_settings_set(payload: dict) -> dict:
 def cmd_voice_samples(payload: dict) -> dict:
     """The same lines read by every male candidate, for choosing by ear."""
     import hashlib
-    from .voice import MALE_CANDIDATES, KokoroVoice
+    from .voice import MALE_CANDIDATES
 
     lines = []
     if payload.get("book_id"):
@@ -279,14 +320,27 @@ def cmd_voice_samples(payload: dict) -> dict:
         lines = ["Every book carries a voice of its own.", "This one asks a question that has stayed with readers for a century."]
     key = hashlib.sha1(" | ".join(lines).encode("utf-8")).hexdigest()[:12]
     out_dir = paths.DATA / "voice-samples" / key
+    from . import plugin_voice
+
+    candidates = {**MALE_CANDIDATES, **{v["id"]: v["label"] for v in plugin_voice.available()}}
     samples = []
-    for i, (spec, label) in enumerate(MALE_CANDIDATES.items(), 1):
+    for i, (spec, label) in enumerate(candidates.items(), 1):
         wav = out_dir / (spec.replace(":", "-").replace("+", "_") + ".wav")
         if not wav.exists():
-            _emit({"progress": f"Reading with voice {i} of {len(MALE_CANDIDATES)}: {label}"})
-            KokoroVoice(spec).speak(lines, wav)
+            _emit({"progress": f"Reading with voice {i} of {len(candidates)}: {label}"})
+            make_voice(spec).speak(lines, wav)
         samples.append({"id": spec, "label": label, "path": str(wav)})
     return {"text": " ".join(lines), "samples": samples}
+
+
+def make_voice(spec: str):
+    """A built-in Kokoro voice or blend, or a plug-in ("plugin:<name>")."""
+    from . import plugin_voice
+    from .voice import KokoroVoice
+
+    if spec.startswith(plugin_voice.PREFIX):
+        return plugin_voice.PluginVoice(spec)
+    return KokoroVoice(spec)
 
 
 def cmd_voices() -> list[dict]:
@@ -295,20 +349,25 @@ def cmd_voices() -> list[dict]:
     # English voices only for now; the "santa" voices are a seasonal novelty.
     plain = [v for v in voice_names() if v[:2] in ("af", "am", "bf", "bm") and "santa" not in v]
     blends = [v for v in MALE_CANDIDATES if "+" in v]
-    return [{"id": v, "label": voice_label(v), "group": "blend" if "+" in v else v[:2]} for v in blends + plain]
+    from . import plugin_voice
+
+    built_in = [{"id": v, "label": voice_label(v), "group": "blend" if "+" in v else v[:2]} for v in blends + plain]
+    return plugin_voice.available() + built_in
 
 
 def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover", motion: str = "gentle", outro: str = "on") -> dict:
     from .pipeline import make_video
-    from .voice import KokoroVoice
 
     settings = google.load_settings()
     outro_opts = None
     if outro == "on":
         outro_opts = {"note": settings.get("outro_text", ""), "speak_note": bool(settings.get("outro_spoken"))}
-    _emit({"progress": "Loading the voice"})
-    result = make_video(book_id, length, KokoroVoice(voice_name), on_progress=lambda s: _emit({"progress": s}),
-                        layout=layout, motion=motion, outro=outro_opts)
+    own = voice_name == "recording"
+    if not own:
+        _emit({"progress": "Loading the voice"})
+    voice = None if own else make_voice(voice_name)
+    result = make_video(book_id, length, voice, on_progress=lambda s: _emit({"progress": s}),
+                        layout=layout, motion=motion, outro=outro_opts, recording=own)
     return {
         "video": str(result.video),
         "seconds": round(result.seconds, 1),
@@ -393,6 +452,10 @@ def main(argv: list[str]) -> int:
             data = cmd_settings_get()
         elif cmd == "save-settings":
             data = cmd_settings_set(stdin_json())
+        elif cmd == "recording-status":
+            data = cmd_recording_status(stdin_json())
+        elif cmd == "save-recording":
+            data = cmd_save_recording(stdin_json())
         elif cmd == "read-blurb":
             data = cmd_read_blurb(stdin_json())
         elif cmd == "delete-book":

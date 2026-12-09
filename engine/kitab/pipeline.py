@@ -88,6 +88,7 @@ def make_video(
     layout: str = "cover",
     motion: str = "gentle",
     outro: dict | None = None,  # {"note": text for every outro, "speak_note": bool}; None for no outro
+    recording: bool = False,  # narrate with the person's own recording instead of `voice`
 ) -> Result:
     from . import outro as outro_mod
     from .render import MOTION
@@ -106,7 +107,12 @@ def make_video(
     # The outro is recorded first, so its seconds can be kept out of the
     # blurb's budget and the video stays the chosen length.
     outro_audio, outro_len = None, 0.0
-    if outro is not None:
+    if recording:
+        from . import recording as rec
+
+        # Your own voice reads the blurb only; the outro is shown, not read.
+        outro_len = outro_mod.MIN_SECONDS if outro is not None else 0.0
+    elif outro is not None:
         on_progress("Recording the outro")
         lines = outro_mod.spoken_lines(book.link, note, bool(outro.get("speak_note")))
         if lines:
@@ -120,7 +126,10 @@ def make_video(
     # as a last resort is left off. The voice keeps the sentences it already
     # recorded, so each step back costs little.
     outro_warning = ""
-    while True:
+    if recording:
+        on_progress("Using your recording")
+        script, narration, speed = rec.narration(book, length_seconds, outro is not None, note, work / "narration.wav")
+    while not recording:
         reserve = outro_mod.GAP_BEFORE + outro_len - TAIL_SECONDS if outro is not None else 0.0
         try:
             script, narration, speed = _fit(book, length_seconds, voice, work / "narration.wav", reserve)
@@ -204,7 +213,9 @@ def make_video(
     warnings = book.warnings()
     if outro_warning:
         warnings.append(outro_warning)
-    if speed > 1.0:
+    if speed > 1.0 and recording:
+        warnings.append(f"Your recording was played {round((speed - 1) * 100)}% faster to fit {length_seconds}s.")
+    elif speed > 1.0:
         warnings.append(f"Voice sped up to {speed:.2f}x so one more sentence of the blurb fits.")
     if script.dropped:
         warnings.append(f"Blurb shortened: last {script.dropped} sentence(s) left out to fit {length_seconds}s.")

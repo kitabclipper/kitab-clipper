@@ -145,6 +145,15 @@
             </label>
             <button type="button" class="btn btn-quiet compare-voices" id="compare-voices">Compare voices</button>
 
+            <div class="own-voice" id="own-voice" hidden>
+              <p class="own-voice-status" id="own-voice-status" role="status"></p>
+              <audio id="own-voice-audio" controls preload="none" hidden></audio>
+              <div class="own-voice-actions">
+                <button type="button" class="btn" id="record-btn">Record with teleprompter</button>
+                <button type="button" class="btn btn-quiet" id="record-file-btn">Use an audio file…</button>
+              </div>
+            </div>
+
             <button type="button" class="btn btn-primary btn-wide" id="render-btn">Make 30-second video</button>
             <p class="progress" id="render-progress" role="status" aria-live="polite"></p>
           </section>
@@ -316,6 +325,31 @@
     <p class="progress" id="voices-progress" role="status" aria-live="polite"></p>
     <ul class="voices-list" id="voices-list"></ul>
     <div class="dialog-actions"><button type="button" class="btn" id="voices-close">Done</button></div>
+  </dialog>
+
+  <dialog class="add-dialog prompter-dialog" id="prompter-dialog" aria-labelledby="prompter-heading">
+    <h2 id="prompter-heading">Read this aloud</h2>
+    <p class="fine-print" id="prompter-hint"></p>
+    <div class="prompter-window">
+      <div class="prompter-text" id="prompter-text" tabindex="0" aria-label="Words to read"></div>
+      <div class="prompter-guide" aria-hidden="true"></div>
+      <p class="prompter-count" id="prompter-count" aria-live="assertive" hidden></p>
+    </div>
+    <div class="prompter-bar">
+      <div class="mic-meter" aria-hidden="true"><span id="mic-level"></span></div>
+      <p class="prompter-clock" id="prompter-clock"></p>
+      <div class="prompter-pace" role="group" aria-label="Scrolling speed">
+        <button type="button" class="btn btn-quiet btn-small" id="prompter-slower">Slower</button>
+        <button type="button" class="btn btn-quiet btn-small" id="prompter-faster">Faster</button>
+      </div>
+    </div>
+    <p class="form-error" id="prompter-error" role="alert" hidden></p>
+    <audio id="prompter-playback" controls hidden></audio>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-quiet" id="prompter-close">Close</button>
+      <button type="button" class="btn" id="prompter-retry" hidden>Try again</button>
+      <button type="button" class="btn btn-primary" id="prompter-main">Start recording</button>
+    </div>
   </dialog>
 
   <dialog class="add-dialog" id="settings-dialog" aria-labelledby="settings-heading">

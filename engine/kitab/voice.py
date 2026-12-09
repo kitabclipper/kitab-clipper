@@ -193,7 +193,7 @@ class KokoroVoice:
         self.name = f"kokoro:{voice}"
         # Each sentence is synthesised once per run: trying a shorter script
         # (one sentence fewer) then reuses the rest instead of re-recording.
-        self._said: dict[tuple[str, float], np.ndarray] = {}
+        self._said: dict[tuple[str, float], tuple[np.ndarray, int]] = {}
         # One voice goes by name; a blend is the weighted mix of the style vectors.
         self._voice = voice if len(parts) == 1 else sum(
             w * self._kokoro.get_voice_style(n) for n, w in parts
@@ -203,32 +203,40 @@ class KokoroVoice:
     def voices(self) -> list[str]:
         return self._kokoro.get_voices()
 
-    def speak(self, sentences: list[str], out_wav: Path, speed: float = 1.0) -> Narration:
-        chunks: list[np.ndarray] = []
-        words: list[Word] = []
-        rate = 24000
-        t = 0.0
-        for i, sentence in enumerate(sentences):
-            key = (sentence, speed)
-            if key not in self._said:
-                self._said[key], rate = self._kokoro.create(
-                    for_voice(sentence),
-                    voice=self._voice,
-                    speed=speed,
-                    lang=self._lang,
-                    clause_pause=self.CLAUSE_PAUSE,
-                    sentence_pause=self.SENTENCE_PAUSE,
-                )
-            samples = self._said[key]
-            length = len(samples) / rate
-            words += time_words(sentence, t, length, self.CLAUSE_PAUSE, self.SENTENCE_PAUSE, i)
-            chunks.append(samples)
-            t += length
-            if i < len(sentences) - 1:
-                chunks.append(np.zeros(int(SENTENCE_GAP * rate), dtype=samples.dtype))
-                t += SENTENCE_GAP
+    def _say(self, sentence: str, speed: float) -> tuple[np.ndarray, int]:
+        key = (sentence, speed)
+        if key not in self._said:
+            self._said[key] = self._kokoro.create(
+                for_voice(sentence),
+                voice=self._voice,
+                speed=speed,
+                lang=self._lang,
+                clause_pause=self.CLAUSE_PAUSE,
+                sentence_pause=self.SENTENCE_PAUSE,
+            )
+        return self._said[key]
 
-        audio = np.concatenate(chunks)
-        out_wav.parent.mkdir(parents=True, exist_ok=True)
-        sf.write(out_wav, audio, rate)
-        return Narration(wav=out_wav, duration=len(audio) / rate, words=tuple(words))
+    def speak(self, sentences: list[str], out_wav: Path, speed: float = 1.0) -> Narration:
+        return join_sentences(sentences, lambda s: self._say(s, speed), out_wav, self.CLAUSE_PAUSE, self.SENTENCE_PAUSE)
+
+
+def join_sentences(sentences: list[str], say, out_wav: Path, clause_pause: float, sentence_pause: float) -> Narration:
+    """Record each sentence with `say` (text -> samples, rate), join them with
+    a short gap, and time every word for the captions."""
+    chunks: list[np.ndarray] = []
+    words: list[Word] = []
+    rate = 24000
+    t = 0.0
+    for i, sentence in enumerate(sentences):
+        samples, rate = say(sentence)
+        length = len(samples) / rate
+        words += time_words(sentence, t, length, clause_pause, sentence_pause, i)
+        chunks.append(samples)
+        t += length
+        if i < len(sentences) - 1:
+            chunks.append(np.zeros(int(SENTENCE_GAP * rate), dtype=samples.dtype))
+            t += SENTENCE_GAP
+    audio = np.concatenate(chunks)
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(out_wav, audio, rate)
+    return Narration(wav=out_wav, duration=len(audio) / rate, words=tuple(words))
