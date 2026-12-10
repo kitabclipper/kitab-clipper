@@ -531,6 +531,10 @@ fieldset.field > legend, .blurb-head label { font-weight: 600; font-size: 13px; 
 .undo-bar { display: flex; align-items: center; gap: 12px; }
 .undo-bar p { margin: 0; }
 .undo-bar .btn { min-height: 32px; }
+.bookcase-grid { list-style: none; display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; padding: 0; }
+.bookcase-grid:empty { display: none; }
+.bookcase-grid li { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.bookcase-grid img { width: 72px; height: 128px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--rule); }
 .update-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0; }
 #update-status.is-error { color: var(--error-ink); }
 .book-own-pics { margin-top: 12px; }

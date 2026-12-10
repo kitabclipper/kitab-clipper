@@ -178,6 +178,31 @@ def _stock(i: int, seconds: float, drift: int, dim: str, motion: dict) -> str:
             + f",scale={WIDTH}:{HEIGHT}:flags=bicubic")
 
 
+def _grown_rect(picture: Path, seconds: float, at: float, grow_from: float) -> tuple[float, float, float, float]:
+    """Where _grow shows the picture `at` seconds into a scene of `seconds`,
+    in the main cover box (x, y, w, h in frame pixels)."""
+    fw, fh = _fit_size(picture, COVER_BOX_W, COVER_BOX_H)
+    p = min(round(at * FPS) / max(1, round(seconds * FPS)), 1.0)
+    s = grow_from / (1 - (1 - grow_from) * p) if grow_from < 1.0 else 1.0
+    w, h = fw * s, fh * s
+    return ((WIDTH - COVER_BOX_W) // 2 + (COVER_BOX_W - w) / 2, COVER_Y + (COVER_BOX_H - h) / 2, w, h)
+
+
+def _opening_target(cover: Path, segments: list, whole: list[bool], layout: str, move: dict, at: float) -> tuple:
+    """Where the cover is on screen `at` seconds in, so the opening's book lands exactly there."""
+    first = segments[0]
+    if layout == "behind":
+        main_end = next((seg.start for seg in segments if seg.kind == "outro"), segments[-1].end)
+        return _grown_rect(cover, main_end + 0.5, at, move["grow_from"])
+    if first.kind == "cover":
+        seconds = first.end - first.start + (CROSSFADE if len(segments) > 1 else 0.0)
+        return _grown_rect(cover, seconds, at, move["grow_from"])
+    if first.kind == "stock" and not whole[0]:
+        w, h = _fit_size(cover, INSET_W, INSET_H)  # the small cover in the corner
+        return (SAFE_LEFT + INSET_BORDER, SAFE_TOP + INSET_BORDER, w, h)
+    return _grown_rect(cover, 1.0, 1.0, 1.0)
+
+
 def render_stock_video(
     cover: Path,
     segments: list,  # scenes.Segment, with .kind/.start/.end
@@ -189,6 +214,7 @@ def render_stock_video(
     out_mp4: Path,
     whole: list[bool] | None = None,  # True where the frame is one of the book's own pictures
     motion: str = "off",
+    opening: dict | None = None,  # {"seed": int, "background": Path | None}: the bookcase opening
 ) -> Path:
     """Every look: cover only, behind the cover, full scenes, with an outro
     scene at the end when the segments include one."""
@@ -259,6 +285,23 @@ def render_stock_video(
         )
         current = "withcover"
         audio += 1
+    if opening is not None:
+        # The book comes off a bookcase while the title is read, landing where
+        # the cover sits, then the opening fades into the video underneath.
+        from . import bookcase
+
+        seconds = bookcase.SECONDS
+        if len(segments) > 1:
+            seconds = max(bookcase.MIN_SECONDS, min(bookcase.SECONDS, segments[0].end - 0.15))
+        target = _opening_target(cover, segments, whole, layout, move, seconds)
+        clip = bookcase.make_clip(cover, target, work / "opening.mp4", opening["seed"], opening.get("background"), seconds)
+        inputs.extend(["-i", str(clip.resolve())])
+        b = len(inputs) // 2 - 1
+        audio += 1
+        parts.append(f"[{b}:v]format=yuva420p,fade=t=out:st={seconds - bookcase.FADE:.3f}:d={bookcase.FADE}:alpha=1,"
+                     f"setpts=PTS-STARTPTS[open]")
+        parts.append(f"[{current}][open]overlay=0:0:eof_action=pass,format=yuv420p[opened]")
+        current = "opened"
     # Bundled caption fonts (Noto Nastaliq and Naskh), when present, given as
     # a path relative to the working folder so no drive colon needs escaping.
     fonts = paths.ROOT / "vendor" / "fonts"

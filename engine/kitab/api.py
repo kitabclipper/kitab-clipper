@@ -332,6 +332,15 @@ def cmd_settings_set(payload: dict) -> dict:
         changes["check_updates"] = bool(payload["check_updates"])
     if "deepgram_api_key" in payload:
         changes["deepgram_api_key"] = str(payload["deepgram_api_key"]).strip()
+    if "openai_api_key" in payload:
+        changes["openai_api_key"] = str(payload["openai_api_key"]).strip()
+    if "imagegen_monthly_limit" in payload:
+        try:
+            changes["imagegen_monthly_limit"] = round(min(100.0, max(0.0, float(payload["imagegen_monthly_limit"]))), 2)
+        except (TypeError, ValueError):
+            raise ValueError("The AI picture monthly limit must be a number of US dollars, like 1.") from None
+    if "bookcase_style" in payload:
+        changes["bookcase_style"] = "ai" if payload["bookcase_style"] == "ai" else "drawn"
     if "deepgram_monthly_limit" in payload:
         try:
             changes["deepgram_monthly_limit"] = round(min(1000.0, max(0.0, float(payload["deepgram_monthly_limit"]))), 2)
@@ -451,7 +460,7 @@ def cmd_voices(language: str = "en") -> list[dict]:
 
 
 def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover", motion: str = "gentle", outro: str = "on",
-               language: str = "en") -> dict:
+               language: str = "en", opening: str = "off") -> dict:
     from .pipeline import make_video
 
     settings = google.load_settings()
@@ -465,7 +474,8 @@ def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover"
     video_language = load_book(book_id, check_cover=False).language if native else "en"
     voice = None if own else make_voice(voice_name, video_language)
     result = make_video(book_id, length, voice, on_progress=lambda s: _emit({"progress": s}),
-                        layout=layout, motion=motion, outro=outro_opts, recording=own, native=native)
+                        layout=layout, motion=motion, outro=outro_opts, recording=own, native=native,
+                        opening=(settings.get("bookcase_style", "drawn") if opening == "on" else None))
     from . import deepgram_voice
 
     if isinstance(voice, deepgram_voice.DeepgramVoice):
@@ -554,6 +564,14 @@ def main(argv: list[str]) -> int:
             data = cmd_translate(args[0])
         elif cmd == "save-translation":
             data = cmd_save_translation(stdin_json())
+        elif cmd == "bookcase-make":
+            from . import imagegen
+            settings = google.load_settings()
+            data = imagegen.make(int(stdin_json().get("count", 1)), settings.get("openai_api_key", ""),
+                                 imagegen.monthly_limit(settings), on_progress=lambda s: _emit({"progress": s}))
+        elif cmd == "bookcase-remove":
+            from . import imagegen
+            data = {"pictures": imagegen.remove(str(stdin_json().get("name", "")))}
         elif cmd == "update-check":
             from . import updater
             data = updater.check(args[0])
@@ -583,7 +601,7 @@ def main(argv: list[str]) -> int:
         elif cmd == "voice-samples":
             data = cmd_voice_samples(stdin_json())
         elif cmd == "render":
-            data = cmd_render(args[0], int(args[1]), args[2], *args[3:7])
+            data = cmd_render(args[0], int(args[1]), args[2], *args[3:8])
         elif cmd == "pictures":
             data = cmd_pictures()
         elif cmd == "add-pictures":

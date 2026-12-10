@@ -845,7 +845,8 @@ $("render-btn").addEventListener("click", async () => {
   try {
     const motion = document.querySelector('input[name="motion"]:checked').value;
     const outro = $("outro-check").checked ? "on" : "off";
-    const result = await engine(["render", book.book_id, String(selectedLength()), $("voice-select").value, selectedLayout(), motion, outro, language]);
+    const opening = $("opening-check").checked ? "on" : "off";
+    const result = await engine(["render", book.book_id, String(selectedLength()), $("voice-select").value, selectedLayout(), motion, outro, language, opening]);
     // Refresh first so the library knows about the new video, then show it;
     // selecting the book again resets the status line, so set "Done" last.
     await loadLibrary(book.book_id);
@@ -861,7 +862,8 @@ $("render-btn").addEventListener("click", async () => {
 });
 
 tauri.event.listen("engine-progress", (e) => {
-  if (update.busy) $("update-status").textContent = `${e.payload}…`;
+  if (bookcaseState.busy) $("bookcase-status").textContent = `${e.payload}…`;
+  else if (update.busy) $("update-status").textContent = `${e.payload}…`;
   else if (state.rendering) $("render-progress").textContent = `${e.payload}…`;
   else if ($("voices-dialog").open) $("voices-progress").textContent = `${e.payload}…`;
 });
@@ -1866,6 +1868,96 @@ function showKeyStatus() {
   }
 }
 
+// ---------- Bookcase pictures (AI) ----------
+// Made only when "Make bookcase pictures" is pressed, then reused for every
+// video. The engine checks the monthly limit before each picture.
+
+const bookcaseState = { busy: false };
+
+function showBookcase() {
+  const s = state.settings ?? {};
+  const pics = s.bookcase_pictures ?? [];
+  const keySet = Boolean(s.openai_key_set);
+  const grid = $("bookcase-grid");
+  grid.replaceChildren(...pics.map((path, i) => {
+    const name = path.split(/[\\/]/).pop();
+    const remove = el("button", { type: "button", className: "btn btn-quiet btn-small", textContent: "Remove" });
+    remove.setAttribute("aria-label", `Remove bookcase picture ${i + 1}`);
+    remove.addEventListener("click", () => removeBookcase(name, remove));
+    return el("li", {}, el("img", { src: tauri.core.convertFileSrc(path), alt: `AI bookcase picture ${i + 1}` }), remove);
+  }));
+  const room = (s.imagegen_max ?? 12) - pics.length;
+  const count = Math.max(0, Math.min(s.imagegen_per_press ?? 4, room));
+  const most = (count * (s.imagegen_cost ?? 0.06)).toFixed(2);
+  const btn = $("bookcase-make-btn");
+  btn.textContent = count ? `Make ${count} bookcase picture${count === 1 ? "" : "s"} (at most $${most})` : "Make bookcase pictures";
+  btn.disabled = bookcaseState.busy || !keySet || count === 0;
+  let note;
+  if (!keySet) note = "AI pictures need an OpenAI API key (below). Without one, the app draws the bookcase itself.";
+  else if (!pics.length) note = "No AI bookcase pictures yet. Until some are made, the drawn bookcase is used.";
+  else if (count === 0) note = `${pics.length} pictures, the most kept at once. Remove some to make new ones.`;
+  else note = `${pics.length} picture${pics.length === 1 ? "" : "s"}. They are made once and reused, so videos never cost anything.`;
+  $("bookcase-note").textContent = note;
+
+  $("openai-status").textContent = keySet
+    ? `A key ending ${s.openai_key_hint} is saved. It is only used when you press "Make bookcase pictures". Type a new one to replace it, or leave the box empty to keep it.`
+    : "Only for making AI bookcase pictures, and only when you press the button. About 4 to 6 US cents a picture.";
+  $("remove-openai-btn").hidden = !keySet;
+  $("imagegen-limit-field").hidden = $("imagegen-spent").hidden = !keySet;
+  if (keySet) {
+    $("settings-form").elements.imagegen_monthly_limit.value = s.imagegen_monthly_limit;
+    $("imagegen-spent").textContent = `Used this month: about $${Number(s.imagegen_spent).toFixed(2)} of $${Number(s.imagegen_monthly_limit).toFixed(2)}. `
+      + `Each picture is counted at $${Number(s.imagegen_cost).toFixed(2)} (OpenAI charges a little less), at most ${s.imagegen_per_press} per press and ${s.imagegen_max} kept. `
+      + "A picture that would go over the limit is not made. Set 0 to stop all AI pictures.";
+  }
+}
+
+async function removeBookcase(name, button) {
+  if (!confirm("Remove this bookcase picture? Books that used it get another one.")) return;
+  button.disabled = true;
+  try {
+    const { pictures } = await engine(["bookcase-remove"], JSON.stringify({ name }));
+    state.settings.bookcase_pictures = pictures;
+    showBookcase();
+    $("bookcase-status").textContent = "Removed.";
+    $("bookcase-make-btn").focus();
+  } catch (err) {
+    button.disabled = false;
+    $("bookcase-status").textContent = `It could not be removed: ${err}`;
+  }
+}
+
+$("bookcase-make-btn").addEventListener("click", async () => {
+  const s = state.settings ?? {};
+  const pics = s.bookcase_pictures ?? [];
+  const count = Math.max(0, Math.min(s.imagegen_per_press ?? 4, (s.imagegen_max ?? 12) - pics.length));
+  if (!count || bookcaseState.busy) return;
+  const most = (count * (s.imagegen_cost ?? 0.06)).toFixed(2);
+  if (!confirm(`Make ${count} bookcase picture${count === 1 ? "" : "s"} with OpenAI? This costs at most $${most}, and stops early if this month's limit is reached.`)) return;
+  bookcaseState.busy = true;
+  showBookcase();
+  $("bookcase-status").textContent = "Starting…";
+  try {
+    const got = await engine(["bookcase-make"], JSON.stringify({ count }));
+    state.settings.bookcase_pictures = got.pictures;
+    state.settings.imagegen_spent = got.spent;
+    $("bookcase-status").textContent = `Made ${got.made.length}.` + (got.stopped ? ` ${got.stopped}` : "");
+  } catch (err) {
+    $("bookcase-status").textContent = String(err);
+  } finally {
+    bookcaseState.busy = false;
+    showBookcase();
+  }
+});
+
+$("remove-openai-btn").addEventListener("click", async (e) => {
+  if (!confirm("Remove the saved OpenAI key? The bookcase pictures already made stay.")) return;
+  if (await saveSettings({ openai_api_key: "" }, e.currentTarget, "Removing…")) {
+    showBookcase();
+    $("settings-form").elements.openai_api_key.focus();
+  }
+});
+
 $("remove-deepgram-btn").addEventListener("click", async (e) => {
   if (!confirm("Remove the saved Deepgram key? The Deepgram voices leave the voice list until you add one again.")) return;
   if (await saveSettings({ deepgram_api_key: "" }, e.currentTarget, "Removing…")) {
@@ -1889,6 +1981,8 @@ $("open-settings").addEventListener("click", async () => {
   $("settings-form").elements.post_template.value = state.settings?.post_template ?? "";
   $("settings-form").elements.post_tags.value = state.settings?.post_tags ?? "";
   $("settings-form").elements.check_updates.checked = state.settings?.check_updates ?? true;
+  $("settings-form").elements.bookcase_style.value = state.settings?.bookcase_style ?? "drawn";
+  showBookcase();
   await showUpdateVersion();
   showKeyStatus();
   $("settings-dialog").showModal();
@@ -1937,6 +2031,12 @@ $("settings-form").addEventListener("submit", async (e) => {
   if (key) payload.google_api_key = key;
   const deepgram = form.deepgram_api_key.value.trim();
   if (deepgram) payload.deepgram_api_key = deepgram;
+  payload.bookcase_style = form.bookcase_style.value || "drawn";
+  const openai = form.openai_api_key.value.trim();
+  if (openai) payload.openai_api_key = openai;
+  if (!$("imagegen-limit-field").hidden && form.imagegen_monthly_limit.value !== "") {
+    payload.imagegen_monthly_limit = Number(form.imagegen_monthly_limit.value);
+  }
   if (!$("deepgram-limit-field").hidden && form.deepgram_monthly_limit.value !== "") {
     payload.deepgram_monthly_limit = Number(form.deepgram_monthly_limit.value);
   }
@@ -1967,6 +2067,10 @@ function updateOutroNote() {
 for (const radio of document.querySelectorAll('input[name="motion"]')) {
   radio.addEventListener("change", () => localStorage.setItem("kc-motion", radio.value));
 }
+$("opening-check").addEventListener("change", () => {
+  localStorage.setItem("kc-opening", $("opening-check").checked ? "on" : "off");
+});
+
 $("outro-check").addEventListener("change", () => {
   localStorage.setItem("kc-outro", $("outro-check").checked ? "on" : "off");
   updateOutroNote();
@@ -1985,6 +2089,7 @@ applyTheme(localStorage.getItem("kc-theme") ?? "light");
   const radio = motion && document.querySelector(`input[name="motion"][value="${motion}"]`);
   if (radio) radio.checked = true;
   $("outro-check").checked = localStorage.getItem("kc-outro") !== "off";
+  $("opening-check").checked = localStorage.getItem("kc-opening") !== "off";
 }
 loadPictures();
 loadSettings().then(() => {

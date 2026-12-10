@@ -146,6 +146,12 @@
             <p class="fine-print layout-note" id="motion-note">Pictures slowly zoom and drift. The cover only grows, so it is always seen whole.</p>
 
             <label class="check-field">
+              <input type="checkbox" id="opening-check" checked aria-describedby="opening-note">
+              <span>Open with the book coming off a bookcase</span>
+            </label>
+            <p class="fine-print layout-note" id="opening-note">About 2 seconds while the title is read; the video stays the same length. The cover is the real one, only moved.</p>
+
+            <label class="check-field">
               <input type="checkbox" id="outro-check" checked aria-describedby="outro-note">
               <span>End with an outro</span>
             </label>
@@ -456,6 +462,31 @@
         <input name="post_tags" maxlength="300" aria-describedby="post-tags-help" placeholder="#books #booktok #reading #amibookstore">
       </label>
       <p class="fine-print field-note" id="post-tags-help">Separated by spaces. YouTube also gets #Shorts.</p>
+
+      <div class="field bookcase-field" role="group" aria-labelledby="bookcase-label">
+        <span id="bookcase-label">Bookcase in the opening</span>
+        <label class="check-field"><input type="radio" name="bookcase_style" value="drawn"><span>Drawn by the app (free, offline)</span></label>
+        <label class="check-field"><input type="radio" name="bookcase_style" value="ai"><span>AI bookcase pictures (each book always gets the same one)</span></label>
+        <p class="fine-print field-note" id="bookcase-note"></p>
+        <ul class="bookcase-grid" id="bookcase-grid" aria-label="AI bookcase pictures"></ul>
+        <div class="update-actions">
+          <button type="button" class="btn" id="bookcase-make-btn">Make bookcase pictures</button>
+        </div>
+        <p class="fine-print field-note" id="bookcase-status" role="status" aria-live="polite"></p>
+      </div>
+
+      <label class="field">
+        <span>OpenAI API key <em>(optional, only for AI bookcase pictures)</em></span>
+        <input name="openai_api_key" type="password" autocomplete="off" spellcheck="false" aria-describedby="openai-status">
+      </label>
+      <p class="fine-print field-note" id="openai-status"></p>
+      <button type="button" class="btn btn-quiet" id="remove-openai-btn" hidden>Remove the OpenAI key</button>
+
+      <label class="field" id="imagegen-limit-field" hidden>
+        <span>AI picture spending limit per month, in US dollars</span>
+        <input name="imagegen_monthly_limit" type="number" min="0" max="100" step="0.5" inputmode="decimal" aria-describedby="imagegen-spent">
+      </label>
+      <p class="fine-print field-note" id="imagegen-spent" hidden></p>
 
       <div class="field update-field" role="group" aria-labelledby="updates-label">
         <span id="updates-label">Updates</span>

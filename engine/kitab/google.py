@@ -30,6 +30,22 @@ class GoogleError(Exception):
 
 # ---------- settings ----------
 
+def _imagegen_public(s: dict) -> dict:
+    from . import bookcase, imagegen
+    key = s.get("openai_api_key", "")
+    return {
+        "openai_key_set": bool(key),
+        "openai_key_hint": f"…{key[-4:]}" if len(key) >= 8 else "",
+        "imagegen_monthly_limit": imagegen.monthly_limit(s),
+        "imagegen_spent": round(imagegen.spent_this_month(), 2),
+        "imagegen_cost": imagegen.COST_PER_PICTURE,
+        "imagegen_per_press": imagegen.MAX_PER_PRESS,
+        "imagegen_max": imagegen.MAX_STORED,
+        "bookcase_style": "ai" if s.get("bookcase_style") == "ai" else "drawn",
+        "bookcase_pictures": [str(p) for p in bookcase.pictures()],
+    }
+
+
 def _deepgram():
     from . import deepgram_voice
     return deepgram_voice
@@ -59,6 +75,7 @@ def public_settings() -> dict:
         "outro_text": s.get("outro_text", ""),
         "outro_spoken": bool(s.get("outro_spoken", False)),
         "check_updates": bool(s.get("check_updates", True)),
+        **_imagegen_public(s),
         "post_template": s.get("post_template", ""),
         "deepgram_key_set": bool(s.get("deepgram_api_key", "")),
         "deepgram_monthly_limit": _deepgram().monthly_limit(s),

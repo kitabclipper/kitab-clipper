@@ -75,6 +75,45 @@ fn app_running(dir: &Path) -> bool {
     exe.exists() && fs::OpenOptions::new().write(true).open(&exe).is_err()
 }
 
+const ASIDE: &str = ".kitab-old";
+
+/// Moves the named items of `dir` into one folder set aside, all or nothing:
+/// if any of them is in use (a helper of the app still running, a window
+/// open inside it), the ones already moved go back and nothing has changed.
+/// Deleting first instead could stop halfway and leave a broken install.
+fn move_aside(dir: &Path, names: &[std::ffi::OsString]) -> Result<PathBuf, String> {
+    let aside = dir.join(ASIDE);
+    if aside.exists() {
+        let _ = fs::remove_dir_all(&aside); // left over from an earlier run
+    }
+    fs::create_dir_all(&aside).map_err(|e| e.to_string())?;
+    let mut moved: Vec<&std::ffi::OsString> = Vec::new();
+    for name in names {
+        let from = dir.join(name);
+        if !from.exists() {
+            continue;
+        }
+        if let Err(e) = fs::rename(&from, aside.join(name)) {
+            for back in moved.iter().rev() {
+                let _ = fs::rename(aside.join(back), dir.join(back));
+            }
+            let _ = fs::remove_dir(&aside);
+            return Err(format!(
+                "{} is in use, so nothing was changed. Close Kitab Clipper and any window or program using its folder (or restart Windows), then try again. ({e})",
+                from.display()
+            ));
+        }
+        moved.push(name);
+    }
+    Ok(aside)
+}
+
+/// Deletes what was set aside. A file that still cannot go is left for the
+/// next install to clear; the app itself is already complete without it.
+fn clear_aside(aside: &Path) {
+    let _ = fs::remove_dir_all(aside);
+}
+
 /// Only plain relative paths from the index, never "..", a drive or a root.
 fn safe_join(dir: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel = Path::new(rel);
@@ -173,12 +212,8 @@ fn install_files(progress: &dyn Fn(u64, u64, &str), dir: &Path, desktop_link: bo
     }
     fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     progress(0, total, "Removing the old version's program files (your books and videos stay)…");
-    for name in MANAGED {
-        let old = dir.join(name);
-        if old.exists() {
-            fs::remove_dir_all(&old).map_err(|e| format!("Could not replace {}: {e}", old.display()))?;
-        }
-    }
+    let managed: Vec<std::ffi::OsString> = MANAGED.iter().map(|n| (*n).into()).collect();
+    clear_aside(&move_aside(dir, &managed)?);
 
     let mut source = File::open(&exe).map_err(|e| e.to_string())?;
     let mut done = 0u64;
@@ -244,17 +279,18 @@ fn remove_app(dir: &Path, delete_data: bool) -> Result<(), String> {
     if app_running(dir) {
         return Err("Kitab Clipper is open. Close it, then press Remove again.".into());
     }
+    let mut names = Vec::new();
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
-        let p = entry.path();
-        if !delete_data && entry.file_name() == "data" {
+        let name = entry.file_name();
+        if (!delete_data && name == "data") || name == ASIDE {
             continue;
         }
-        if std::env::current_exe().ok().as_deref() == Some(p.as_path()) {
+        if std::env::current_exe().ok().as_deref() == Some(entry.path().as_path()) {
             continue; // the running remover cannot delete itself; the windowed remover runs from a temp copy so this never happens there
         }
-        let r = if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };
-        r.map_err(|e| format!("Could not remove {}: {e}", p.display()))?;
+        names.push(name);
     }
+    clear_aside(&move_aside(dir, &names)?);
     if delete_data {
         let _ = fs::remove_dir(dir);
     }

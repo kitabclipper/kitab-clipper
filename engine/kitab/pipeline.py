@@ -90,6 +90,7 @@ def make_video(
     outro: dict | None = None,  # {"note": text for every outro, "speak_note": bool}; None for no outro
     recording: bool = False,  # narrate with the person's own recording instead of `voice`
     native: bool = False,  # in the book's own language, from its own text (no translation)
+    opening: str | None = None,  # the bookcase opening: None (off), "drawn" or "ai" (an AI bookcase picture)
 ) -> Result:
     from . import outro as outro_mod
     from .render import MOTION
@@ -206,7 +207,12 @@ def make_video(
         if pictures:
             (work / "credits.txt").write_text(stock.credits(pictures), encoding="utf-8")
     on_progress("Rendering the video")
-    out = render_stock_video(book.cover_path, segments, frames, layout, sound, ass, video_len, out_file, whole, motion)
+    shelf = None
+    if opening:
+        from . import bookcase
+
+        shelf = {"seed": bookcase.seed_for(book_id), "background": bookcase.choose_background(book_id, opening)}
+    out = render_stock_video(book.cover_path, segments, frames, layout, sound, ass, video_len, out_file, whole, motion, shelf)
 
     on_progress("Checking the result")
     actual = probe_duration(out)
