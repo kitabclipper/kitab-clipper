@@ -210,7 +210,7 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - Made to look like a photo: lens blur with round highlights, wooden boards in perspective with grain, a warm pool of light, contact and cast shadows, film grain and a vignette (none on the cover).
     - The room is drawn at half size (it is out of focus) and the book at full size; frames are shared between up to 4 threads. A 30-second video takes about 75 seconds to make on this PC (Still: about 30).
     - Needs no stock pictures. Works with the bookcase opening, which lands on the cover on the table, and with the outro.
-    - Made in `engine\kitab	abletop.py`.
+    - Made in `engine\kitab\tabletop.py`.
 
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
