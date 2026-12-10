@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kitab Clipper Setup</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="setup.css">
+</head>
+<body class="setup-page">
+  <main class="setup-card">
+    <p class="setup-brand">Kitab Clipper</p>
+
+    <!-- Loading -->
+    <section id="s-loading">
+      <p class="muted">Opening the setup file…</p>
+    </section>
+
+    <!-- Install -->
+    <section id="s-install" hidden>
+      <h1 id="install-heading">Install Kitab Clipper</h1>
+      <p id="install-lead">Makes 30, 45 and 60 second book videos for TikTok and YouTube. Everything it needs comes in this one file; nothing else is downloaded.</p>
+      <div class="field">
+        <span class="field-label">Install in</span>
+        <div class="setup-dir">
+          <code id="install-dir"></code>
+          <button type="button" class="btn btn-quiet btn-small" id="change-dir">Change…</button>
+        </div>
+        <p class="fine-print" id="install-size"></p>
+      </div>
+      <label class="check-field">
+        <input type="checkbox" id="desktop-link" checked>
+        <span>Put a shortcut on the desktop</span>
+      </label>
+      <p class="form-error" id="install-error" role="alert" hidden></p>
+      <div class="setup-actions">
+        <button type="button" class="btn btn-quiet" id="install-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="install-go">Install</button>
+      </div>
+    </section>
+
+    <!-- Working -->
+    <section id="s-working" hidden>
+      <h1 id="working-heading">Installing…</h1>
+      <progress id="bar" max="100" value="0" aria-labelledby="working-heading"></progress>
+      <p class="fine-print" id="working-step" role="status" aria-live="polite"></p>
+    </section>
+
+    <!-- Done -->
+    <section id="s-done" hidden>
+      <h1 id="done-heading" tabindex="-1">Kitab Clipper is installed</h1>
+      <p id="done-lead">Open it from the Start menu, or the desktop shortcut. To remove it later, use Installed apps in Windows Settings.</p>
+      <div class="setup-actions">
+        <button type="button" class="btn btn-quiet" id="done-close">Close</button>
+        <button type="button" class="btn btn-primary" id="done-open">Open Kitab Clipper</button>
+      </div>
+    </section>
+
+    <!-- Remove -->
+    <section id="s-remove" hidden>
+      <h1>Remove Kitab Clipper</h1>
+      <p>Removes the app and its shortcuts from:</p>
+      <code class="setup-path" id="remove-dir"></code>
+      <label class="check-field" id="delete-data-row">
+        <input type="checkbox" id="delete-data">
+        <span id="delete-data-label">Also delete my books, videos and recordings</span>
+      </label>
+      <p class="fine-print" id="remove-note">Leave this unticked to keep them: installing Kitab Clipper again in the same place brings them all back.</p>
+      <p class="form-error" id="remove-error" role="alert" hidden></p>
+      <div class="setup-actions">
+        <button type="button" class="btn btn-quiet" id="remove-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="remove-go">Remove</button>
+      </div>
+    </section>
+
+    <!-- Removed -->
+    <section id="s-removed" hidden>
+      <h1 id="removed-heading" tabindex="-1">Kitab Clipper was removed</h1>
+      <p id="removed-lead"></p>
+      <div class="setup-actions">
+        <button type="button" class="btn btn-primary" id="removed-close">Close</button>
+      </div>
+    </section>
+
+    <!-- Error -->
+    <section id="s-error" hidden>
+      <h1>Setup cannot continue</h1>
+      <p class="form-error" id="fatal-error" role="alert"></p>
+      <div class="setup-actions">
+        <button type="button" class="btn btn-primary" id="error-close">Close</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="setup.js"></script>
+</body>
+</html>

@@ -95,7 +95,7 @@ Online: add books (info, covers, translations cached). Offline: review, voice, r
 - Google Cloud (one key): Books + Translate
 - Deepgram: optional
 
-## 14. Portable delivery
+## 14. Delivery (see milestone 12: one Setup file)
 ```
 KitabClipper-<ver>-arm64.zip / KitabClipper-<ver>-x64.zip
 KitabClipper\
@@ -161,7 +161,8 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
    - The captions are always the script's own words, never speech recognition. Their timing comes from the recording: the app finds where the voice is speaking, matches each full stop to a real pause, and spreads each sentence's words over its own stretch of speech. The take is cleaned up (rumble filter, even loudness, silence trimmed). Up to 9% over is played slightly faster with the pitch kept; more than that asks for a faster read or a longer video. With your own voice the outro is shown, not read out.
    - A recording belongs to one book, length and exact script: if the blurb is edited afterwards the app says the words changed and asks for a new take, so voice and captions never disagree. Takes are kept in `data\recordings`.
    - Done 2026-12-09: **plug-in slot**. Any text-to-speech program that writes a WAV can be added as `data\voices\plugins\<name>\voice.json` (a label and the command, with {text}, {text_file} and {out} placeholders). It appears under "Added voices" in the voice list and in Compare voices, and is fitted and captioned like the built-in voices. The program runs without a shell, so a book's text can never run as a command.
-   - Waiting on your go-ahead: Chatterbox (a download of about 3 GB with PyTorch; it would arrive through the plug-in slot) and Deepgram Aura-2 (online, needs a paid key). Word timings straight from the voice need a Kokoro model exported with durations; until then captions use estimated timings.
+   - Deepgram Aura-2 added (2026-12-09): paste a Deepgram API key in Settings and its English voices (Orion, Arcas, Apollo, Zeus and more, men's and women's) join the voice list, with "Hear the voices" samples. Each sentence read is kept on this PC, so re-rendering or changing the music never pays twice; after a render the warnings say how many characters were sent and roughly what it cost (about $0.03 per 1,000). Plain messages for a wrong key, no credit, rate limits and no internet. Tested against a stand-in server and once against Deepgram itself with a fake key.
+   - Still waiting on your go-ahead: Chatterbox (a download of about 3 GB with PyTorch; it would arrive through the plug-in slot). Word timings straight from the voice need a Kokoro model exported with durations; until then captions use estimated timings.
    - Shoot-out by ear: the same blurb read by each candidate, played side by side in the app, and you pick the default. Candidates: Kokoro's male voices (am_michael, am_fenrir, am_puck, bm_george, bm_fable), Chatterbox (offline, bigger, more expressive), and Deepgram Aura-2 (online, paid per character). Others can join through the plug-in slot (Qwen3-TTS, future models).
    - The winner becomes the default; the others stay choosable. If the winner is online-only, Kokoro stays as the offline fallback while traveling.
 10. **Posting to TikTok and YouTube** (built 2026-12-09; needs its first real post to confirm the filling-in on the live sites):
@@ -181,9 +182,18 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - Captions: Arabic-script captions use a font that has the letters (bundled Noto when present in `vendor\fonts`, else Segoe UI), stay upright, and lay out right to left, including the gold word being spoken (every caption style detects its own direction; with a fixed left-to-right setting the highlight split an Urdu line into backwards pieces). Hindi and Bengali use Nirmala UI. English captions are unchanged.
     - Each language keeps its own video (`30s-ur`), recording, voice choice, posting words and Posted ticks.
     - Not doing (English only): the Noto Urdu and Arabic fonts, and Opus-MT offline translation. No downloads made.
-12. Portable packaging (x64 + ARM64) + update from file
+12. **Installer** (replaces portable packaging; built 2026-12-09, version 1.0.0):
+    - One file, "Kitab Clipper Setup 1.0.0.exe" (448 MB), with everything inside: the app, the engine, its own Python 3.12 with only the packages it needs, FFmpeg, the CLIP and Kokoro models and the stock picture pack. Nothing is downloaded while installing, so it works offline.
+    - Installs for the current Windows user in `%LOCALAPPDATA%\Programs\Kitab Clipper` (folder can be changed), with no administrator rights. Start menu shortcut, optional desktop shortcut, and an entry in Windows Settings, Installed apps, for removing it.
+    - Updating: run a newer Setup over it. The program folders are replaced whole (no old files left behind); `data\` (books, videos, recordings, settings, keys) is never touched. Setup refuses, and changes nothing, while Kitab Clipper is open.
+    - Removing keeps `data\` unless "Also delete my books, videos and recordings" is ticked. Only the shortcuts Setup itself made are removed, never another shortcut with the same name.
+    - The app's Python ignores any other Python on the PC (its settings and packages), so another install can't break it.
+    - For several laptops: `"Kitab Clipper Setup 1.0.0.exe" --quiet [--dir <folder>] [--no-desktop] [--log <file>]`, and `"Uninstall Kitab Clipper.exe" --uninstall --quiet [--delete-data]`.
+    - Built with `tools\build_installer.py` after the release build. Uploaded to the private GitHub repo's Releases.
+    - Tested: install, render a video with the installed copy, update over it, refuse while open, remove keeping data, remove deleting data.
+    - Not yet: an ARM64 version (needs ARM64 Python and FFmpeg builds), and code signing (Windows SmartScreen shows "unknown publisher" the first time).
 
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo (currently a "KC" placeholder)
-- ARM64 FFmpeg and Python builds to source before milestone 12
+- ARM64 FFmpeg and Python builds to source for an ARM64 installer

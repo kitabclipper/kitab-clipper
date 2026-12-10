@@ -1,0 +1,16 @@
+/* Kitab Clipper Setup: one centred card in the app's own colours. */
+
+.setup-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--paper); color: var(--ink); font-family: var(--sans); }
+.setup-card { width: min(540px, 100%); background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-md); padding: 28px 30px; }
+.setup-brand { margin: 0 0 6px; font: 600 13px var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--gilt); }
+.setup-card h1 { margin: 0 0 10px; font: 700 26px/1.2 var(--serif); }
+.setup-card h1:focus { outline: none; }
+.setup-card p { line-height: 1.55; }
+.field-label { font-weight: 600; font-size: 13px; }
+.setup-dir { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.setup-dir code, .setup-card code { font: 13px/1.4 Consolas, monospace; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius-sm); padding: 6px 8px; word-break: break-all; flex: 1 1 260px; }
+.setup-path { display: block; margin: -6px 0 8px; }
+.setup-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+.setup-card progress { width: 100%; height: 14px; margin: 8px 0 4px; accent-color: var(--gilt); }
+.setup-card .form-error { margin-top: 14px; }
+.muted { color: var(--ink-soft); }

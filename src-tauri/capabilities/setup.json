@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "setup",
+  "description": "Permissions for the Setup window: choosing an install folder",
+  "windows": ["setup"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

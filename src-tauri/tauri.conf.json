@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Kitab Clipper",
   "mainBinaryName": "KitabClipper",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "identifier": "local.kitabclipper.app",
   "build": {
     "frontendDist": "../ui"

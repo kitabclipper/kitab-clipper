@@ -38,7 +38,9 @@ fn python_exe(root: &Path) -> PathBuf {
 fn run_engine(app: &AppHandle, args: Vec<String>, input: Option<String>) -> Result<Value, String> {
     let root = app_root()?;
     let mut cmd = Command::new(python_exe(&root));
-    cmd.args(["-X", "utf8", "-m", "kitab.api"])
+    // -E and -s: ignore any other Python on the machine (its settings and
+    // its own installed packages), so only the app's own Python is used.
+    cmd.args(["-E", "-s", "-X", "utf8", "-m", "kitab.api"])
         .args(&args)
         .current_dir(root.join("engine"))
         .stdin(Stdio::piped())
