@@ -354,6 +354,7 @@ async function playSample(id, button, note) {
   sample.button = button;
   if (sample.bookKey !== sampleBookKey()) {
     sample.paths = {}; // samples read the open book, so a new book needs new ones
+    sample.making = {};
     sample.bookKey = sampleBookKey();
   }
   note.classList.remove("is-error");
@@ -363,7 +364,13 @@ async function playSample(id, button, note) {
     button.setAttribute("aria-busy", "true");
     note.textContent = `Making a sample of ${voiceLabel(id)}. This takes a few seconds the first time.`;
     try {
-      ({ path } = await engine(["voice-samples"], samplePayload({ voice: id })));
+      // One request per voice at a time: pressing Play again while a sample
+      // is still being made waits for that one (an online voice is paid per
+      // request, so it must never be asked twice for the same sample).
+      sample.making ??= {};
+      const pending = sample.making[id] ??= engine(["voice-samples"], samplePayload({ voice: id }))
+        .finally(() => { delete sample.making[id]; });
+      ({ path } = await pending);
       sample.paths[id] = path;
     } catch (err) {
       if (token !== sample.token) return;
@@ -1850,6 +1857,12 @@ function showKeyStatus() {
     ? `A key ending ${s.deepgram_key_hint} is saved, and the Deepgram voices are in the voice list. Type a new one to replace it, or leave the box empty to keep it.`
     : "Adds Deepgram's Aura-2 voices to the voice list. They need the internet and cost about 3 US cents per 1,000 characters (roughly 2 cents for a 60-second video). Every sentence is kept once read, so making a video again costs nothing.";
   $("remove-deepgram-btn").hidden = !s?.deepgram_key_set;
+  $("deepgram-limit-field").hidden = $("deepgram-spent").hidden = !s?.deepgram_key_set;
+  if (s?.deepgram_key_set) {
+    $("settings-form").elements.deepgram_monthly_limit.value = s.deepgram_monthly_limit;
+    $("deepgram-spent").textContent = `Spent this month: about $${s.deepgram_spent.toFixed(2)} of $${Number(s.deepgram_monthly_limit).toFixed(2)}. `
+      + "A video that would go over the limit stops before anything is sent. One video can never send more than 3,000 characters (about 9 cents). Set 0 to stop all Deepgram use.";
+  }
 }
 
 $("remove-deepgram-btn").addEventListener("click", async (e) => {
@@ -1920,6 +1933,9 @@ $("settings-form").addEventListener("submit", async (e) => {
   if (key) payload.google_api_key = key;
   const deepgram = form.deepgram_api_key.value.trim();
   if (deepgram) payload.deepgram_api_key = deepgram;
+  if (!$("deepgram-limit-field").hidden && form.deepgram_monthly_limit.value !== "") {
+    payload.deepgram_monthly_limit = Number(form.deepgram_monthly_limit.value);
+  }
   if (await saveSettings(payload, $("settings-save"), "Saving…")) {
     $("settings-dialog").close();
     updateOutroNote();

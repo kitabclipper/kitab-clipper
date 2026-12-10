@@ -419,6 +419,12 @@
       <p class="fine-print field-note" id="deepgram-status"></p>
       <button type="button" class="btn btn-quiet" id="remove-deepgram-btn" hidden>Remove the Deepgram key</button>
 
+      <label class="field" id="deepgram-limit-field" hidden>
+        <span>Deepgram spending limit per month, in US dollars</span>
+        <input name="deepgram_monthly_limit" type="number" min="0" max="1000" step="0.5" inputmode="decimal" aria-describedby="deepgram-spent">
+      </label>
+      <p class="fine-print field-note" id="deepgram-spent" hidden></p>
+
       <label class="field glossary-field">
         <span>Translation glossary</span>
         <textarea name="glossary" rows="6" spellcheck="false" aria-describedby="glossary-help" placeholder="قرآن کریم = Holy Quran"></textarea>

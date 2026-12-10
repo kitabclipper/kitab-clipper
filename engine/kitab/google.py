@@ -30,6 +30,11 @@ class GoogleError(Exception):
 
 # ---------- settings ----------
 
+def _deepgram():
+    from . import deepgram_voice
+    return deepgram_voice
+
+
 def load_settings() -> dict:
     if SETTINGS.exists():
         return json.loads(SETTINGS.read_text(encoding="utf-8"))
@@ -55,6 +60,8 @@ def public_settings() -> dict:
         "outro_spoken": bool(s.get("outro_spoken", False)),
         "post_template": s.get("post_template", ""),
         "deepgram_key_set": bool(s.get("deepgram_api_key", "")),
+        "deepgram_monthly_limit": _deepgram().monthly_limit(s),
+        "deepgram_spent": round(_deepgram().dollars(_deepgram().spent_this_month()), 2),
         "deepgram_key_hint": f"…{s.get('deepgram_api_key', '')[-4:]}" if len(s.get("deepgram_api_key", "")) >= 8 else "",
         "post_tags": s.get("post_tags", ""),
     }

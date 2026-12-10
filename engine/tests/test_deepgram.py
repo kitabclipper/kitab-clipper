@@ -71,6 +71,40 @@ class Deepgram(unittest.TestCase):
             with self.assertRaisesRegex(deepgram_voice.DeepgramError, words):
                 voice.speak([f"Sentence for {fail}."], self.tmp / "x.wav")
 
+    def test_one_video_cannot_overspend(self):
+        server = FakeServer()
+        voice = deepgram_voice.DeepgramVoice("deepgram:orion", "key-12345678", opener=server)
+        long_sentence = "word " * 290 + "end."  # about 1,450 characters
+        voice.speak([long_sentence, long_sentence.replace("end", "stop")], self.tmp / "a.wav")  # 2,910: allowed
+        with self.assertRaisesRegex(deepgram_voice.DeepgramError, "Stopped before paying"):
+            voice.speak(["One more sentence that would go over. " * 3], self.tmp / "b.wav")  # 111 more: over 3,000
+        self.assertEqual(len(server.requests), 2)  # the third was never sent
+
+    def test_monthly_limit_stops_before_sending(self):
+        server = FakeServer()
+        # $0.001 allows about 33 characters this month.
+        voice = deepgram_voice.DeepgramVoice("deepgram:orion", "key-12345678", opener=server, limit=0.001)
+        voice.speak(["Short one."], self.tmp / "a.wav")
+        with self.assertRaisesRegex(deepgram_voice.DeepgramError, "month.s Deepgram limit"):
+            voice.speak(["This sentence is long enough to pass the small limit."], self.tmp / "b.wav")
+        self.assertEqual(len(server.requests), 1)
+        self.assertEqual(deepgram_voice.spent_this_month(), len("Short one."))
+        # A new run (another video) still respects the month's total.
+        again = deepgram_voice.DeepgramVoice("deepgram:arcas", "key-12345678", opener=server, limit=0.001)
+        with self.assertRaisesRegex(deepgram_voice.DeepgramError, "month.s Deepgram limit"):
+            again.speak(["Another fresh sentence for a new video here."], self.tmp / "c.wav")
+        zero = deepgram_voice.DeepgramVoice("deepgram:orion", "key-12345678", opener=server, limit=0)
+        with self.assertRaises(deepgram_voice.DeepgramError):
+            zero.speak(["Anything."], self.tmp / "d.wav")
+        self.assertEqual(len(server.requests), 1)
+
+    def test_refused_requests_are_not_counted(self):
+        for fail in (401, 402, "offline"):
+            voice = deepgram_voice.DeepgramVoice("deepgram:orion", "key-12345678", opener=FakeServer(fail))
+            with self.assertRaises(deepgram_voice.DeepgramError):
+                voice.speak([f"Refused sentence {fail}."], self.tmp / "x.wav")
+        self.assertEqual(deepgram_voice.spent_this_month(), 0)
+
     def test_needs_key_and_known_voice(self):
         with self.assertRaisesRegex(deepgram_voice.DeepgramError, "Settings"):
             deepgram_voice.DeepgramVoice("deepgram:orion", "  ")

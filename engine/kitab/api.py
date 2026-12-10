@@ -330,6 +330,11 @@ def cmd_settings_set(payload: dict) -> dict:
         changes["outro_spoken"] = bool(payload["outro_spoken"])
     if "deepgram_api_key" in payload:
         changes["deepgram_api_key"] = str(payload["deepgram_api_key"]).strip()
+    if "deepgram_monthly_limit" in payload:
+        try:
+            changes["deepgram_monthly_limit"] = round(min(1000.0, max(0.0, float(payload["deepgram_monthly_limit"]))), 2)
+        except (TypeError, ValueError):
+            raise ValueError("The Deepgram monthly limit must be a number of US dollars, like 5.") from None
     if "post_template" in payload:
         changes["post_template"] = str(payload["post_template"]).strip()[:1500]
     if "post_tags" in payload:
@@ -415,7 +420,8 @@ def make_voice(spec: str, language: str = "en"):
     if spec.startswith(plugin_voice.PREFIX):
         return plugin_voice.PluginVoice(spec)
     if spec.startswith(deepgram_voice.PREFIX):
-        return deepgram_voice.DeepgramVoice(spec, google.load_settings().get("deepgram_api_key", ""))
+        settings = google.load_settings()
+        return deepgram_voice.DeepgramVoice(spec, settings.get("deepgram_api_key", ""), limit=deepgram_voice.monthly_limit(settings))
     return KokoroVoice(spec, lang=kokoro_lang(language))
 
 
