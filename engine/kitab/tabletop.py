@@ -41,13 +41,17 @@ W, H, FPS = 1080, 1920, 30
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Library photos from the picture pack that suit the shelves behind the book
-# (checked by hand: shelves of books, no people), by their fingerprint.
-LIBRARY_PHOTOS = (
-    "4d24b222054fc9500571655c871469a2934aef69286b62734f815a1e9f263133",  # warm glass-fronted bookcase
-    "d88afb362a3e9831ce3318bb9f069570e23b9a63f7ffb257b2e9b649b11dbcf0",  # leather-bound volumes
-    "c485008d15e10a3374798817a5f37137e8aa9dd3de486fd1f2f429a3a1b71027",  # library aisle
-    "f7e275d878323461a93b77103ba32a5a3e31f3907730f306d3fdbaf218bd34f8",  # wooden library shelves
-)
+# (checked by hand: shelves of books, no people), by their fingerprint, with
+# how tall each photo is in book heights, measured from its shelf spacing (a
+# real shelf is about 1.4 books apart), so the shelves show at their true size.
+LIBRARY_PHOTOS = {
+    "4d24b222054fc9500571655c871469a2934aef69286b62734f815a1e9f263133": 2.0,  # warm glass-fronted bookcase
+    "d88afb362a3e9831ce3318bb9f069570e23b9a63f7ffb257b2e9b649b11dbcf0": 1.5,  # leather-bound volumes, close
+    "f7e275d878323461a93b77103ba32a5a3e31f3907730f306d3fdbaf218bd34f8": 3.3,  # wooden library shelves
+}
+AI_PICTURE_HEIGHT = 6.0   # an AI bookcase picture shows four or five shelves
+DRAWN_HEIGHT = 8.4        # the drawn bookcase has six shelves
+TABLE_FAR = 1.5           # the table's far edge, in book heights behind the cover
 
 # The camera's path for each Movement setting: it starts `orbit[0]` degrees
 # to the right of the book, ends `orbit[1]` degrees, and comes `dolly` closer.
@@ -237,30 +241,46 @@ class Scene:
     # --- the room, made once ---
 
     def _build_room(self, background: Path | None) -> None:
-        poses = [self._camera(p) for p in (0.0, 0.5, 1.0)]
-        # The shelves: a wall well behind the book, big enough to fill every view.
-        self.wall_z = 5.5
-        hits = []
-        for cam in poses:
-            for sx, sy in ((0, 0), (W, 0), (0, H), (W, H)):
-                d = cam.ray(sx, sy)
-                k = (self.wall_z - cam.pos[2]) / d[2]
-                hits.append(cam.pos + d * k)
-        hits = np.array(hits)
-        x0, x1 = hits[:, 0].min() * 1.08, hits[:, 0].max() * 1.08
-        y0, y1 = hits[:, 1].min() - 0.3, hits[:, 1].max() + 0.3
-        self.wall = (x0, x1, y0, y1)
-        tw = 1500
-        th = int(tw * (y1 - y0) / (x1 - x0))
+        poses = [self._camera(p) for p in (0.0, 0.0001, 0.5, 1.0)]
+        # The shelves: the photo on a wall behind the table, at its true size,
+        # set back as far as it can be while still filling every view.
         if background is not None:
             with Image.open(background) as im:
-                back = ImageOps.fit(ImageOps.exif_transpose(im).convert("RGB"), (tw, th), Image.LANCZOS, centering=(0.5, 0.4))
+                back = ImageOps.exif_transpose(im).convert("RGB")
+            import hashlib
+            height = LIBRARY_PHOTOS.get(hashlib.sha256(Path(background).read_bytes()).hexdigest(), AI_PICTURE_HEIGHT)
         else:
-            back, _ = bookcase.draw_bookcase(self.seed, tw, th)
-        back = lens_blur(back, tw * 0.03)
-        arr = np.asarray(back, np.float32) * np.array([1.04, 0.97, 0.86], np.float32) * 0.86
-        if arr.mean() > 95:  # bright rooms brought down to the same evening light
-            arr *= 95 / arr.mean()
+            back, _ = bookcase.draw_bookcase(self.seed, 900, 1500)
+            height = DRAWN_HEIGHT
+        aspect = back.width / back.height
+        z, need = TABLE_FAR + 0.3, None
+        for cand in np.arange(14.0, TABLE_FAR + 0.29, -0.1):
+            x0, x1, y0, y1 = self._wall_view(poses, float(cand))
+            if (x1 - x0) * 1.06 <= height * aspect and (y1 - y0) * 1.06 <= height:
+                z, need = float(cand), (x0, x1, y0, y1)
+                break
+        if need is None:  # too close to fill: the photo is shown larger than life instead
+            need = self._wall_view(poses, z)
+            height = max(height, (need[3] - need[2]) * 1.06, (need[1] - need[0]) * 1.06 / aspect)
+        self.wall_z = z
+        x0, x1, y0, y1 = need
+        cx, spare = (x0 + x1) / 2, height - (y1 - y0)
+        bottom = y0 - spare * 0.35
+        self.wall = (cx - height * aspect / 2, cx + height * aspect / 2, bottom, bottom + height)
+
+        # Out of focus as a lens would leave it: more the further behind the book.
+        tex_h = min(back.height, 1600)
+        back = back.resize((int(tex_h * aspect), tex_h), Image.LANCZOS) if back.height != tex_h else back
+        dist = z + self.radius
+        screen_r = 38 * z / (z + self.radius)
+        back = lens_blur(back, max(2.0, screen_r * (tex_h / height) / (self.f / dist)))
+        arr = np.asarray(back, np.float32) * np.array([1.04, 0.97, 0.88], np.float32) * 0.92
+        if arr.mean() > 100:  # bright rooms brought down to the same evening light
+            arr *= 100 / arr.mean()
+        # Light falls off towards the top and sides of the wall, as from a lamp by the book.
+        yy, xx = np.mgrid[0:arr.shape[0], 0:arr.shape[1]].astype(np.float32)
+        fall = 1.05 - 0.35 * ((xx / arr.shape[1] - 0.5) * 1.4) ** 2 - 0.30 * (1 - yy / arr.shape[0]) ** 2
+        arr *= np.clip(fall, 0.55, 1.05)[..., None]
         self.wall_tex = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
 
         # The table: from just in front of the lowest view to a little before the wall.
@@ -274,8 +294,23 @@ class Scene:
         # Wide enough that its sides never show; its far edge about a book and
         # a half behind, so the shelves show above it as in a real room.
         reach = max(abs(near[:, 0]).max(), 3.0) * 1.3
-        self.table = (-reach, reach, near[:, 2].min() - 0.3, 1.5)
+        self.table = (-reach, reach, near[:, 2].min() - 0.3, TABLE_FAR)
         self.table_tex = self._wood()
+
+    def _wall_view(self, poses, z: float) -> tuple[float, float, float, float]:
+        """The part of a wall at depth `z` that any of the camera's views can
+        see above the table's far edge (x0, x1, y0, y1)."""
+        pts = []
+        for cam in poses:
+            (ax, ay), (bx, by) = cam.project((-1.0, 0.0, TABLE_FAR)), cam.project((1.0, 0.0, TABLE_FAR))
+            slope = (by - ay) / (bx - ax)
+            y_left = min(H, ay - slope * ax + 80)
+            y_right = min(H, ay + slope * (W - ax) + 80)
+            for sx, sy in ((0, 0), (W, 0), (0, y_left), (W, y_right)):
+                d = cam.ray(sx, sy)
+                pts.append(cam.pos + d * ((z - cam.pos[2]) / d[2]))
+        pts = np.array(pts)
+        return pts[:, 0].min(), pts[:, 0].max(), pts[:, 1].min(), pts[:, 1].max()
 
     def _wood(self) -> Image.Image:
         """The table top as a picture in table space: x across, from the far
