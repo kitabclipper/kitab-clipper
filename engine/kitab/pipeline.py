@@ -217,7 +217,14 @@ def make_video(
     if layout == "table":
         from . import bookcase
 
-        shelves = {"seed": bookcase.seed_for(book_id), "background": bookcase.choose_background(book_id, shelves_style)}
+        from . import tabletop
+
+        seed = bookcase.seed_for(book_id)
+        backdrop = bookcase.choose_background(book_id, shelves_style)  # an AI bookcase picture, when chosen
+        if backdrop is None:
+            photo = tabletop.library_photo(seed)  # else a real library photo from the pack
+            backdrop = photo.path if photo else None  # else the drawn bookcase
+        shelves = {"seed": seed, "background": backdrop}
     out = render_stock_video(book.cover_path, segments, frames, layout, sound, ass, video_len, out_file, whole, motion,
                              shelf, shelves)
 

@@ -1619,7 +1619,7 @@ const LAYOUT_NOTES = {
   cover: "The cover over a blurred copy of itself.",
   behind: "The cover stays big. Slowly moving pictures that fit the words play behind it.",
   scenes: "Title on the full cover, then full-screen pictures with a small cover in the corner, then the cover again.",
-  table: "The book standing on a wooden table in front of blurred library shelves, while the camera slowly moves in. Uses the bookcase chosen in Settings.",
+  table: "The book standing on a wooden table in front of library shelves out of focus, while the camera slowly moves in. The shelves are a library photo from the picture pack, or an AI bookcase picture when those are chosen in Settings.",
 };
 
 // Looks that need stock pictures; Cover only and On a table do not.
