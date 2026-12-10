@@ -328,6 +328,8 @@ def cmd_settings_set(payload: dict) -> dict:
         changes["outro_text"] = str(payload["outro_text"]).strip()[:200]
     if "outro_spoken" in payload:
         changes["outro_spoken"] = bool(payload["outro_spoken"])
+    if "check_updates" in payload:
+        changes["check_updates"] = bool(payload["check_updates"])
     if "deepgram_api_key" in payload:
         changes["deepgram_api_key"] = str(payload["deepgram_api_key"]).strip()
     if "deepgram_monthly_limit" in payload:
@@ -552,6 +554,12 @@ def main(argv: list[str]) -> int:
             data = cmd_translate(args[0])
         elif cmd == "save-translation":
             data = cmd_save_translation(stdin_json())
+        elif cmd == "update-check":
+            from . import updater
+            data = updater.check(args[0])
+        elif cmd == "update-download":
+            from . import updater
+            data = updater.download(args[0], on_progress=lambda s: _emit({"progress": s}))
         elif cmd == "settings":
             data = cmd_settings_get()
         elif cmd == "save-settings":

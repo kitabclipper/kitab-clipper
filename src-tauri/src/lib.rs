@@ -103,6 +103,25 @@ async fn engine(app: AppHandle, args: Vec<String>, input: Option<String>) -> Res
         .map_err(|e| e.to_string())?
 }
 
+/// Starts a downloaded Setup (made and checked by the engine's updater) and
+/// closes the app, so Setup can replace it. Only a Setup file inside
+/// data\updates is ever run.
+#[tauri::command]
+fn run_update(app: AppHandle, path: String) -> Result<(), String> {
+    let root = app_root()?;
+    let folder = root.join("data").join("updates").canonicalize().map_err(|_| "No update has been downloaded.".to_string())?;
+    let file = std::path::PathBuf::from(&path)
+        .canonicalize()
+        .map_err(|_| "The downloaded update is missing. Download it again.".to_string())?;
+    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if file.parent() != Some(folder.as_path()) || !name.starts_with("Kitab Clipper Setup ") || !name.ends_with(".exe") {
+        return Err("Refused to run a file that is not a downloaded Kitab Clipper update.".into());
+    }
+    Command::new(&file).spawn().map_err(|e| format!("Setup could not be started: {e}"))?;
+    app.exit(0);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -119,7 +138,7 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(root.join("stock"), true)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, store::open_store, post::open_post])
+        .invoke_handler(tauri::generate_handler![engine, run_update, store::open_store, post::open_post])
         .run(tauri::generate_context!())
         .expect("error while running Kitab Clipper");
 }

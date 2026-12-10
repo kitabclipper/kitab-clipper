@@ -1,0 +1,33 @@
+Kitab Clipper includes the following software, models and pictures made by
+others. Each keeps its own licence.
+
+FFmpeg 9.1 (vendor\ffmpeg\ffmpeg.exe, ffprobe.exe)
+  The "essentials" Windows build from https://www.gyan.dev/ffmpeg/builds/
+  Licence: GNU General Public License version 3 (vendor\ffmpeg\LICENSE).
+  Source code: https://ffmpeg.org/download.html (release 9.1) and
+  https://github.com/FFmpeg/FFmpeg; the build configuration is printed by
+  "ffmpeg -version". FFmpeg is run as a separate program; Kitab Clipper's
+  own code is not part of it.
+
+Python 3.12 (python\)
+  https://www.python.org/  Licence: Python Software Foundation License
+  (python\LICENSE.txt).
+
+Python packages (python\Lib\site-packages)
+  numpy, Pillow, soundfile, onnxruntime, kokoro-onnx and the others there.
+  Each package's licence is in its own *.dist-info folder beside it.
+
+Kokoro-82M text-to-speech model (models\kokoro)
+  https://huggingface.co/hexgrad/Kokoro-82M  Licence: Apache License 2.0.
+  ONNX files from https://github.com/thewh1teagle/kokoro-onnx (MIT).
+
+CLIP picture matching model (vendor\clip)
+  Xenova/clip-vit-base-patch32 (ONNX, quantised), based on OpenAI CLIP.
+  https://huggingface.co/Xenova/clip-vit-base-patch32  Licence: MIT.
+
+Stock pictures (stock\pack)
+  246 pictures, every one CC0 (public domain dedication). The source page of
+  each picture is listed in stock\pack\stock.json.
+
+Tauri and the Rust libraries the program is built with are under the MIT
+and Apache 2.0 licences.

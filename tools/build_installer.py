@@ -62,6 +62,7 @@ def stage() -> None:
     if not app.exists():
         sys.exit("Build the app first: cargo build --release --target-dir target-next")
     shutil.copy2(app, STAGE / "Kitab Clipper.exe")
+    shutil.copy2(ROOT / "THIRD-PARTY-NOTICES.txt", STAGE / "THIRD-PARTY-NOTICES.txt")
 
     shutil.copytree(ROOT / "engine" / "kitab", STAGE / "engine" / "kitab", ignore=ignore(set()))
 

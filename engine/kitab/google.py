@@ -58,6 +58,7 @@ def public_settings() -> dict:
         "glossary": s.get("glossary", ""),
         "outro_text": s.get("outro_text", ""),
         "outro_spoken": bool(s.get("outro_spoken", False)),
+        "check_updates": bool(s.get("check_updates", True)),
         "post_template": s.get("post_template", ""),
         "deepgram_key_set": bool(s.get("deepgram_api_key", "")),
         "deepgram_monthly_limit": _deepgram().monthly_limit(s),

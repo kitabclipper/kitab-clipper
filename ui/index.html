@@ -19,6 +19,11 @@
     </div>
   </header>
   <p class="store-status" id="store-status" role="status" aria-live="polite" hidden></p>
+  <div class="store-status undo-bar" id="update-bar" hidden>
+    <p id="update-bar-text" role="status" aria-live="polite"></p>
+    <button type="button" class="btn" id="update-bar-btn">See the update</button>
+    <button type="button" class="btn btn-quiet" id="update-bar-close">Not now</button>
+  </div>
   <div class="store-status undo-bar" id="undo-bar" hidden>
     <p id="undo-text" role="status" aria-live="polite"></p>
     <button type="button" class="btn" id="undo-btn">Undo</button>
@@ -451,6 +456,20 @@
         <input name="post_tags" maxlength="300" aria-describedby="post-tags-help" placeholder="#books #booktok #reading #amibookstore">
       </label>
       <p class="fine-print field-note" id="post-tags-help">Separated by spaces. YouTube also gets #Shorts.</p>
+
+      <div class="field update-field" role="group" aria-labelledby="updates-label">
+        <span id="updates-label">Updates</span>
+        <p class="fine-print field-note" id="update-version"></p>
+        <label class="check-field">
+          <input type="checkbox" name="check_updates">
+          <span>Look for a new version when Kitab Clipper opens</span>
+        </label>
+        <div class="update-actions">
+          <button type="button" class="btn" id="update-check-btn">Check for updates</button>
+          <button type="button" class="btn btn-primary" id="update-install-btn" hidden>Download and install</button>
+        </div>
+        <p class="fine-print field-note" id="update-status" role="status" aria-live="polite"></p>
+      </div>
 
       <p class="form-error" id="settings-error" role="alert" hidden></p>
 

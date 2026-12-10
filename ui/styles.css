@@ -531,6 +531,8 @@ fieldset.field > legend, .blurb-head label { font-weight: 600; font-size: 13px; 
 .undo-bar { display: flex; align-items: center; gap: 12px; }
 .undo-bar p { margin: 0; }
 .undo-bar .btn { min-height: 32px; }
+.update-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0; }
+#update-status.is-error { color: var(--error-ink); }
 .book-own-pics { margin-top: 12px; }
 .book-own-pics .thumbs img { width: 64px; aspect-ratio: 3 / 4; object-fit: contain; background: var(--paper); }
 

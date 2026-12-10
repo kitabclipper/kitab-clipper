@@ -861,7 +861,8 @@ $("render-btn").addEventListener("click", async () => {
 });
 
 tauri.event.listen("engine-progress", (e) => {
-  if (state.rendering) $("render-progress").textContent = `${e.payload}…`;
+  if (update.busy) $("update-status").textContent = `${e.payload}…`;
+  else if (state.rendering) $("render-progress").textContent = `${e.payload}…`;
   else if ($("voices-dialog").open) $("voices-progress").textContent = `${e.payload}…`;
 });
 
@@ -1887,6 +1888,8 @@ $("open-settings").addEventListener("click", async () => {
   $("settings-form").elements.outro_spoken.checked = Boolean(state.settings?.outro_spoken);
   $("settings-form").elements.post_template.value = state.settings?.post_template ?? "";
   $("settings-form").elements.post_tags.value = state.settings?.post_tags ?? "";
+  $("settings-form").elements.check_updates.checked = state.settings?.check_updates ?? true;
+  await showUpdateVersion();
   showKeyStatus();
   $("settings-dialog").showModal();
 });
@@ -1926,6 +1929,7 @@ $("settings-form").addEventListener("submit", async (e) => {
     glossary: form.glossary.value,
     outro_text: form.outro_text.value,
     outro_spoken: form.outro_spoken.checked,
+    check_updates: form.check_updates.checked,
     post_template: form.post_template.value,
     post_tags: form.post_tags.value,
   };
@@ -1983,6 +1987,103 @@ applyTheme(localStorage.getItem("kc-theme") ?? "light");
   $("outro-check").checked = localStorage.getItem("kc-outro") !== "off";
 }
 loadPictures();
-loadSettings().then(updateOutroNote);
+loadSettings().then(() => {
+  updateOutroNote();
+  if (state.settings?.check_updates ?? true) checkForUpdates(true);
+});
+
+// ---------- Updates ----------
+// The engine checks GitHub's latest release and downloads its Setup, which
+// must match GitHub's checksum. Installing closes the app and opens Setup,
+// which keeps books, videos and settings.
+
+const update = { info: null, busy: false, version: null };
+
+async function currentVersion() {
+  if (!update.version) {
+    try { update.version = await tauri.app.getVersion(); } catch { update.version = "0.0.0"; }
+  }
+  return update.version;
+}
+
+async function showUpdateVersion() {
+  $("update-version").textContent = `This is Kitab Clipper ${await currentVersion()}.`;
+  if (!update.busy) showUpdateStatus();
+}
+
+function showUpdateStatus(error) {
+  const status = $("update-status");
+  const info = update.info;
+  status.classList.toggle("is-error", Boolean(error));
+  // Stays offered after a failed download, so "Try again" has a button.
+  $("update-install-btn").hidden = !(info?.newer && info.installed && info.checkable);
+  if (error) {
+    status.textContent = String(error);
+  } else if (!info) {
+    status.textContent = "";
+  } else if (!info.newer) {
+    status.textContent = `You have the newest version (${info.latest}).`;
+  } else if (!info.installed) {
+    status.textContent = `Version ${info.latest} is out. This copy runs from the project folder, so it is updated by rebuilding it; Setup updates installed copies.`;
+  } else if (!info.checkable) {
+    status.textContent = `Version ${info.latest} is out, but GitHub gave no checksum for it, so it is not downloaded here. Get it from the GitHub releases page.`;
+  } else {
+    status.textContent = `Version ${info.latest} is out (${info.size_mb} MB${info.published ? `, published ${info.published}` : ""}).`;
+  }
+}
+
+async function checkForUpdates(quiet) {
+  if (update.busy) return;
+  update.busy = true;
+  $("update-check-btn").disabled = true;
+  if (!quiet) $("update-status").textContent = "Checking GitHub…";
+  try {
+    update.info = await engine(["update-check", await currentVersion()]);
+    update.busy = false;
+    showUpdateStatus();
+    if (quiet && update.info.newer && update.info.installed) {
+      $("update-bar-text").textContent = `Kitab Clipper ${update.info.latest} is available.`;
+      $("update-bar").hidden = false;
+    }
+  } catch (err) {
+    update.busy = false;
+    if (!quiet) showUpdateStatus(err); // on opening, a failed check stays silent
+  } finally {
+    $("update-check-btn").disabled = false;
+  }
+}
+
+$("update-check-btn").addEventListener("click", () => checkForUpdates(false));
+
+$("update-bar-btn").addEventListener("click", () => {
+  $("update-bar").hidden = true;
+  $("open-settings").click();
+  setTimeout(() => $("update-install-btn").hidden ? $("update-check-btn").focus() : $("update-install-btn").focus(), 400);
+});
+$("update-bar-close").addEventListener("click", () => { $("update-bar").hidden = true; });
+
+$("update-install-btn").addEventListener("click", async () => {
+  const info = update.info;
+  if (!info?.newer || update.busy) return;
+  if (state.rendering) {
+    showUpdateStatus("A video is being made. Wait for it to finish, then update.");
+    return;
+  }
+  if (!confirm(`Download Kitab Clipper ${info.latest} (${info.size_mb} MB) and install it?\n\nWhen the download is done, Kitab Clipper closes and Setup opens: press Update there. Your books, videos, recordings and settings are kept.`)) return;
+  update.busy = true;
+  $("update-install-btn").disabled = $("update-check-btn").disabled = true;
+  $("update-status").classList.remove("is-error");
+  $("update-status").textContent = "Starting the download…";
+  try {
+    const got = await engine(["update-download", await currentVersion()]);
+    $("update-status").textContent = "Downloaded and checked. Closing Kitab Clipper and opening Setup…";
+    await invoke("run_update", { path: got.path });
+  } catch (err) {
+    update.busy = false;
+    showUpdateStatus(err);
+  } finally {
+    $("update-install-btn").disabled = $("update-check-btn").disabled = false;
+  }
+});
 loadLibrary();
 loadVoices();
