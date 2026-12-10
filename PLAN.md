@@ -206,7 +206,7 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - A fourth look under Pictures. The book stands on a wooden table in front of blurred library shelves (the drawn bookcase, or the AI bookcase pictures when chosen in Settings), and the camera slowly moves in on it for the whole video (Gentle 10%, Strong 20%, none when Still).
     - The real cover, only scaled as a whole picture; the page edges, the board edges (in the cover's own edge colour, read, never changed) and the shadows are drawn around it. A test checks every cover pixel in the scene is the cover's own. AI video tools redraw the cover and garble its lettering, so they are not used.
     - Needs no stock pictures. Works with the bookcase opening, which lands on the book on the table, and with the outro.
-    - Made in `engine\kitab	abletop.py`; a 30-second video takes about 30 seconds to make.
+    - Made in `engine\kitab\tabletop.py`; a 30-second video takes about 30 seconds to make.
 
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
