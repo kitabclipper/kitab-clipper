@@ -20,6 +20,8 @@ const state = {
 const RTL = new Set(["ur", "ar", "fa"]);
 
 const VOICE_GROUPS = {
+  "deepgram-m": "Deepgram, male (online)",
+  "deepgram-f": "Deepgram, female (online)",
   native: "Voices for this language",
   plugin: "Added voices",
   blend: "Blends, male",
@@ -1844,7 +1846,20 @@ function showKeyStatus() {
     ? `A key ending ${s.google_key_hint} is saved. Type a new one to replace it, or leave the box empty to keep it.`
     : "Needed for Google Books lookups and translation. Without it, everything else still works offline.";
   $("remove-key-btn").hidden = !s?.google_key_set;
+  $("deepgram-status").textContent = s?.deepgram_key_set
+    ? `A key ending ${s.deepgram_key_hint} is saved, and the Deepgram voices are in the voice list. Type a new one to replace it, or leave the box empty to keep it.`
+    : "Adds Deepgram's Aura-2 voices to the voice list. They need the internet and cost about 3 US cents per 1,000 characters (roughly 2 cents for a 60-second video). Every sentence is kept once read, so making a video again costs nothing.";
+  $("remove-deepgram-btn").hidden = !s?.deepgram_key_set;
 }
+
+$("remove-deepgram-btn").addEventListener("click", async (e) => {
+  if (!confirm("Remove the saved Deepgram key? The Deepgram voices leave the voice list until you add one again.")) return;
+  if (await saveSettings({ deepgram_api_key: "" }, e.currentTarget, "Removing…")) {
+    showKeyStatus();
+    await loadVoices();
+    $("settings-form").elements.deepgram_api_key.focus();
+  }
+});
 
 $("open-settings").addEventListener("click", async () => {
   $("settings-form").reset();
@@ -1903,9 +1918,12 @@ $("settings-form").addEventListener("submit", async (e) => {
   };
   const key = form.google_api_key.value.trim();
   if (key) payload.google_api_key = key;
+  const deepgram = form.deepgram_api_key.value.trim();
+  if (deepgram) payload.deepgram_api_key = deepgram;
   if (await saveSettings(payload, $("settings-save"), "Saving…")) {
     $("settings-dialog").close();
     updateOutroNote();
+    if (deepgram) await loadVoices();
     if (!$("result").hidden) loadPostTexts(true);
   }
 });

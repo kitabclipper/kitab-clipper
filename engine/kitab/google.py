@@ -54,6 +54,8 @@ def public_settings() -> dict:
         "outro_text": s.get("outro_text", ""),
         "outro_spoken": bool(s.get("outro_spoken", False)),
         "post_template": s.get("post_template", ""),
+        "deepgram_key_set": bool(s.get("deepgram_api_key", "")),
+        "deepgram_key_hint": f"…{s.get('deepgram_api_key', '')[-4:]}" if len(s.get("deepgram_api_key", "")) >= 8 else "",
         "post_tags": s.get("post_tags", ""),
     }
 

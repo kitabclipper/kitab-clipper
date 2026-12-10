@@ -328,6 +328,8 @@ def cmd_settings_set(payload: dict) -> dict:
         changes["outro_text"] = str(payload["outro_text"]).strip()[:200]
     if "outro_spoken" in payload:
         changes["outro_spoken"] = bool(payload["outro_spoken"])
+    if "deepgram_api_key" in payload:
+        changes["deepgram_api_key"] = str(payload["deepgram_api_key"]).strip()
     if "post_template" in payload:
         changes["post_template"] = str(payload["post_template"]).strip()[:1500]
     if "post_tags" in payload:
@@ -407,11 +409,13 @@ def cmd_voice_samples(payload: dict) -> dict:
 def make_voice(spec: str, language: str = "en"):
     """A built-in Kokoro voice or blend, or a plug-in ("plugin:<name>"),
     speaking `language` (the video's language)."""
-    from . import plugin_voice
+    from . import deepgram_voice, plugin_voice
     from .voice import KokoroVoice, kokoro_lang
 
     if spec.startswith(plugin_voice.PREFIX):
         return plugin_voice.PluginVoice(spec)
+    if spec.startswith(deepgram_voice.PREFIX):
+        return deepgram_voice.DeepgramVoice(spec, google.load_settings().get("deepgram_api_key", ""))
     return KokoroVoice(spec, lang=kokoro_lang(language))
 
 
@@ -431,7 +435,11 @@ def cmd_voices(language: str = "en") -> list[dict]:
     from . import plugin_voice
 
     built_in = [{"id": v, "label": voice_label(v), "group": "blend" if "+" in v else v[:2]} for v in blends + plain]
-    return plugin_voice.available() + built_in
+    # Deepgram's voices appear once a key is saved in Settings.
+    from . import deepgram_voice
+
+    online = deepgram_voice.voices() if google.load_settings().get("deepgram_api_key") else []
+    return plugin_voice.available() + built_in + online
 
 
 def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover", motion: str = "gentle", outro: str = "on",
@@ -450,6 +458,14 @@ def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover"
     voice = None if own else make_voice(voice_name, video_language)
     result = make_video(book_id, length, voice, on_progress=lambda s: _emit({"progress": s}),
                         layout=layout, motion=motion, outro=outro_opts, recording=own, native=native)
+    from . import deepgram_voice
+
+    if isinstance(voice, deepgram_voice.DeepgramVoice):
+        sent = voice.characters
+        cost = sent / 1000 * deepgram_voice.PRICE_PER_1000
+        result.warnings.append(
+            f"Read online by Deepgram: {sent:,} characters, about ${cost:.2f}." if sent
+            else "Read by Deepgram earlier and reused, so nothing was charged this time.")
     return {
         "video": str(result.video),
         "seconds": round(result.seconds, 1),
