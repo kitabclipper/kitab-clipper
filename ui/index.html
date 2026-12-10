@@ -138,6 +138,27 @@
             </fieldset>
             <p class="fine-print layout-note" id="layout-note"></p>
 
+            <div id="table-options" hidden>
+              <fieldset class="lengths thicknesses" aria-describedby="thickness-note">
+                <legend>Book thickness</legend>
+                <label><input type="radio" name="thickness" value="auto" checked><span>Auto</span></label>
+                <label><input type="radio" name="thickness" value="thin"><span>Thin</span></label>
+                <label><input type="radio" name="thickness" value="medium"><span>Medium</span></label>
+                <label><input type="radio" name="thickness" value="thick"><span>Thick</span></label>
+              </fieldset>
+              <p class="fine-print layout-note" id="thickness-note">Auto uses the page count from the book's details, or a thicker book when the title says hardcover.</p>
+              <label class="check-field">
+                <input type="checkbox" id="table-low" aria-describedby="table-low-note">
+                <span>Low, close camera</span>
+              </label>
+              <p class="fine-print layout-note" id="table-low-note">The camera sits nearly at table height and the book fills more of the screen.</p>
+              <label class="check-field">
+                <input type="checkbox" id="table-light" aria-describedby="table-light-note">
+                <span>Light passing over the cover</span>
+              </label>
+              <p class="fine-print layout-note" id="table-light-note">A soft band of light slides across the cover every 9 seconds. It changes how the cover looks while it passes, so it stays off unless you choose it.</p>
+            </div>
+
             <fieldset class="lengths motions" aria-describedby="motion-note">
               <legend>Movement</legend>
               <label><input type="radio" name="motion" value="off"><span>Still</span></label>

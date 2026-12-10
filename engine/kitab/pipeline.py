@@ -92,6 +92,7 @@ def make_video(
     native: bool = False,  # in the book's own language, from its own text (no translation)
     opening: str | None = None,  # the bookcase opening: None (off), "drawn" or "ai" (an AI bookcase picture)
     shelves_style: str = "drawn",  # the library behind On a table: "drawn" or "ai"
+    table_options: dict | None = None,  # On a table: {"thickness", "low", "light"} (see tabletop.Options)
 ) -> Result:
     from . import outro as outro_mod
     from .render import MOTION
@@ -224,7 +225,8 @@ def make_video(
         if backdrop is None:
             photo = tabletop.library_photo(seed)  # else a real library photo from the pack
             backdrop = photo.path if photo else None  # else the drawn bookcase
-        shelves = {"seed": seed, "background": backdrop}
+        shelves = {"seed": seed, "background": backdrop, "options": table_options,
+                   "pages": book.pages.value, "title": book.title.value}
     out = render_stock_video(book.cover_path, segments, frames, layout, sound, ass, video_len, out_file, whole, motion,
                              shelf, shelves)
 

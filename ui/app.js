@@ -846,7 +846,7 @@ $("render-btn").addEventListener("click", async () => {
     const motion = document.querySelector('input[name="motion"]:checked').value;
     const outro = $("outro-check").checked ? "on" : "off";
     const opening = $("opening-check").checked ? "on" : "off";
-    const result = await engine(["render", book.book_id, String(selectedLength()), $("voice-select").value, selectedLayout(), motion, outro, language, opening]);
+    const result = await engine(["render", book.book_id, String(selectedLength()), $("voice-select").value, selectedLayout(), motion, outro, language, opening, JSON.stringify(tableOptions())]);
     // Refresh first so the library knows about the new video, then show it;
     // selecting the book again resets the status line, so set "Done" last.
     await loadLibrary(book.book_id);
@@ -1619,7 +1619,7 @@ const LAYOUT_NOTES = {
   cover: "The cover over a blurred copy of itself.",
   behind: "The cover stays big. Slowly moving pictures that fit the words play behind it.",
   scenes: "Title on the full cover, then full-screen pictures with a small cover in the corner, then the cover again.",
-  table: "The book standing on a wooden table in front of library shelves out of focus, while the camera slowly moves in. The shelves are a library photo from the picture pack, or an AI bookcase picture when those are chosen in Settings.",
+  table: "The book standing on a wooden table in front of library shelves out of focus, filmed by a camera that slowly moves round and in towards it (Movement sets how far). The shelves are a library photo from the picture pack, or an AI bookcase picture when those are chosen in Settings.",
 };
 
 // Looks that need stock pictures; Cover only and On a table do not.
@@ -1632,6 +1632,7 @@ function updateLayoutNote() {
     if (NEEDS_PICTURES.has(radio.value)) radio.disabled = total === 0;
   }
   if (total === 0 && NEEDS_PICTURES.has(selectedLayout())) document.querySelector('input[name="layout"][value="cover"]').checked = true;
+  $("table-options").hidden = selectedLayout() !== "table";
   $("layout-note").textContent = LAYOUT_NOTES[selectedLayout()] +
     (total === 0 ? " No stock pictures yet: add some under Pictures to use Behind the cover and Full scenes." : "");
 }
@@ -1641,6 +1642,32 @@ for (const radio of document.querySelectorAll('input[name="layout"]')) {
     localStorage.setItem("kc-layout", radio.value);
     updateLayoutNote();
   });
+}
+
+// On a table's own choices, sent to the engine as JSON and remembered here.
+function tableOptions() {
+  return {
+    thickness: document.querySelector('input[name="thickness"]:checked').value,
+    low: $("table-low").checked,
+    light: $("table-light").checked,
+  };
+}
+
+for (const input of document.querySelectorAll('#table-options input')) {
+  input.addEventListener("change", () => localStorage.setItem("kc-table", JSON.stringify(tableOptions())));
+}
+
+function restoreTableOptions() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem("kc-table") || "{}") || {};
+  } catch {
+    saved = {};
+  }
+  const radio = document.querySelector(`input[name="thickness"][value="${saved.thickness}"]`);
+  if (radio) radio.checked = true;
+  $("table-low").checked = saved.low === true;
+  $("table-light").checked = saved.light === true;
 }
 
 async function loadPictures() {
@@ -2094,6 +2121,7 @@ applyTheme(localStorage.getItem("kc-theme") ?? "light");
   if (radio) radio.checked = true;
   $("outro-check").checked = localStorage.getItem("kc-outro") !== "off";
   $("opening-check").checked = localStorage.getItem("kc-opening") !== "off";
+  restoreTableOptions();
 }
 loadPictures();
 loadSettings().then(() => {

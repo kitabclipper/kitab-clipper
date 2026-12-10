@@ -1,14 +1,15 @@
-"""The On a table look: the cover is only scaled, the camera keeps it whole
-and centred, and the look needs no stock pictures."""
+"""The On a table look: the cover is only warped as a whole picture, it stays
+inside the safe area for the whole camera move, the options behave, and the
+look needs no stock pictures."""
 
 import tempfile
 import unittest
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
-from kitab import render, scenes, tabletop
+from kitab import scenes, tabletop
 from kitab.voice import Word
 
 
@@ -23,32 +24,54 @@ class TableTop(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_cover_in_the_still_is_the_cover_only_scaled(self):
-        still = self.dir / "table.png"  # lossless, so the check can be exact
-        place = tabletop.compose(self.cover, still, seed=1)
-        x, y = round(place.x * tabletop.SCALE), round(place.y * tabletop.SCALE)
-        w, h = round(place.w * tabletop.SCALE), round(place.h * tabletop.SCALE)
-        expected = np.asarray(Image.open(self.cover).convert("RGB").resize((w, h), Image.LANCZOS))
-        got = np.asarray(Image.open(still).convert("RGB"))[y:y + h, x:x + w]
-        # Every pixel of the cover is the cover's own, scaled: nothing drawn over it.
-        np.testing.assert_array_equal(got, expected)
+    def _scene(self, **options):
+        motion = options.pop("motion", "strong")
+        return tabletop.make_scene(self.cover, 1, None, 4.0, motion, tabletop.Options(**options))
 
-    def test_book_fits_safe_area_and_stays_above_captions_at_strongest_zoom(self):
-        for size in [(600, 900), (900, 900), (400, 1000)]:
+    def test_cover_in_a_frame_is_the_cover_only_warped_whole(self):
+        for low in (False, True):
+            scene = self._scene(low=low)
+            for t in (0.0, 2.0, 4.0):
+                got = np.asarray(scene.frame(t))
+                ref = Image.new("RGBA", (tabletop.W, tabletop.H), (0, 0, 0, 0))
+                scene._warp(ref, scene._cover_rgba, scene.cover_quad(t), Image.BICUBIC)
+                inside = np.asarray(ref.getchannel("A").point(lambda a: 255 if a == 255 else 0)
+                                    .filter(ImageFilter.MinFilter(5))) > 0
+                self.assertGreater(inside.sum(), 100_000)
+                # Every pixel inside the cover is the cover's own: nothing drawn over it.
+                np.testing.assert_array_equal(got[inside], np.asarray(ref.convert("RGB"))[inside])
+
+    def test_light_option_is_off_by_default_and_only_then_touches_the_cover(self):
+        self.assertFalse(tabletop.Options.parse({}).light)
+        plain, lit = self._scene(), self._scene(light=True)
+        a, b = np.asarray(plain.frame(1.5), np.int16), np.asarray(lit.frame(1.5), np.int16)
+        self.assertGreater(np.abs(a - b).max(), 10)
+
+    def test_cover_stays_in_safe_area_above_captions_for_the_whole_move(self):
+        for size in [(600, 900), (900, 900), (400, 1000), (1000, 700)]:
             Image.new("RGB", size, "red").save(self.cover)
-            place = tabletop.placement(self.cover)
-            x, y, w, h = tabletop.zoomed_rect(place, tabletop.ZOOM["strong"])
-            self.assertGreaterEqual(x, render.SAFE_LEFT)
-            self.assertLessEqual(x + w, render.SAFE_RIGHT)
-            self.assertGreaterEqual(y, render.SAFE_TOP)
-            self.assertLessEqual(y + h, render.CAPTION_TOP)
+            for motion in tabletop.MOVES:
+                for low in (False, True):
+                    scene = self._scene(motion=motion, low=low)
+                    for t in np.linspace(0, scene.seconds, 9):
+                        x, y, w, h = scene.cover_box(float(t))
+                        self.assertGreaterEqual(x, tabletop.SAFE_LEFT, (size, motion, low, t))
+                        self.assertLessEqual(x + w, tabletop.SAFE_RIGHT, (size, motion, low, t))
+                        self.assertGreaterEqual(y, tabletop.SAFE_TOP, (size, motion, low, t))
+                        self.assertLessEqual(y + h, tabletop.CAPTION_TOP, (size, motion, low, t))
 
-    def test_camera_keeps_the_cover_centre_still(self):
-        place = tabletop.placement(self.cover)
-        x, y, w, h = tabletop.zoomed_rect(place, 1.2)
-        self.assertAlmostEqual(x + w / 2, place.focus[0])
-        self.assertAlmostEqual(y + h / 2, place.focus[1])
-        self.assertAlmostEqual(w, place.w * 1.2)
+    def test_camera_moves_in(self):
+        scene = self._scene()
+        self.assertGreater(scene.cover_box(4.0)[3], scene.cover_box(0.0)[3] * 1.15)
+        still = self._scene(motion="off")
+        self.assertAlmostEqual(still.cover_box(0.0)[3], still.cover_box(4.0)[3])
+
+    def test_thickness(self):
+        self.assertLess(tabletop.depth_ratio("thin"), tabletop.depth_ratio("medium"))
+        self.assertLess(tabletop.depth_ratio("medium"), tabletop.depth_ratio("thick"))
+        self.assertGreater(tabletop.depth_ratio("auto", "600"), tabletop.depth_ratio("auto", "150"))
+        self.assertGreater(tabletop.depth_ratio("auto", "", "Islam (Hardcover)"), tabletop.depth_ratio("auto", "", "Islam"))
+        self.assertEqual(tabletop.Options.parse({"thickness": "huge"}).thickness, "auto")
 
     def test_table_is_one_scene_and_needs_no_stock(self):
         words = [Word("Title", 0.0, 0.5, 0), Word("Blurb", 1.0, 1.5, 1), Word("words", 6.0, 6.5, 2)]

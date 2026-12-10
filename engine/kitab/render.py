@@ -178,21 +178,6 @@ def _stock(i: int, seconds: float, drift: int, dim: str, motion: dict) -> str:
             + f",scale={WIDTH}:{HEIGHT}:flags=bicubic")
 
 
-def _push_in(i: int, seconds: float, place, zoom: float) -> str:
-    """The On a table still (larger than the screen), shown whole at first
-    and moved in on the cover's centre, which stays put on screen."""
-    if zoom <= 1.0:
-        return f"[{i}:v]scale={WIDTH}:{HEIGHT}:flags=lanczos,{_hold(seconds)}"
-    fx, fy = place.focus
-    fraction = f"(1/(1+{zoom - 1:.4f}*{_progress(seconds)}))"
-    # Scaled once to the screen size times the zoom, so each frame's view is
-    # taken from a sharp picture without resizing the big still every frame.
-    sw, sh = int(WIDTH * zoom) // 2 * 2, int(HEIGHT * zoom) // 2 * 2
-    return (f"[{i}:v]scale={sw}:{sh}:flags=lanczos,{_hold(seconds)},"
-            + _window(fraction, f"{fx / WIDTH:.5f}", f"{fy / HEIGHT:.5f}")
-            + f",scale={WIDTH}:{HEIGHT}:flags=bicubic")
-
-
 def _grown_rect(picture: Path, seconds: float, at: float, grow_from: float) -> tuple[float, float, float, float]:
     """Where _grow shows the picture `at` seconds into a scene of `seconds`,
     in the main cover box (x, y, w, h in frame pixels)."""
@@ -206,13 +191,6 @@ def _grown_rect(picture: Path, seconds: float, at: float, grow_from: float) -> t
 def _opening_target(cover: Path, segments: list, whole: list[bool], layout: str, move: dict, at: float) -> tuple:
     """Where the cover is on screen `at` seconds in, so the opening's book lands exactly there."""
     first = segments[0]
-    if first.kind == "table":
-        from . import tabletop
-
-        seconds = first.end - first.start + (CROSSFADE if len(segments) > 1 else 0.0)
-        zoom = tabletop.ZOOM[move["name"]]
-        p = min(round(at * FPS) / max(1, round(seconds * FPS)), 1.0)
-        return tabletop.zoomed_rect(tabletop.placement(cover), 1 + (zoom - 1) * p)
     if layout == "behind":
         main_end = next((seg.start for seg in segments if seg.kind == "outro"), segments[-1].end)
         return _grown_rect(cover, main_end + 0.5, at, move["grow_from"])
@@ -237,13 +215,13 @@ def render_stock_video(
     whole: list[bool] | None = None,  # True where the frame is one of the book's own pictures
     motion: str = "off",
     opening: dict | None = None,  # {"seed": int, "background": Path | None}: the bookcase opening
-    shelves: dict | None = None,  # {"seed": int, "background": Path | None}: the On a table library
+    shelves: dict | None = None,  # On a table: {"seed", "background", "options", "pages", "title"}
 ) -> Path:
     """Every look: cover only, behind the cover, full scenes, on a table, with an outro
     scene at the end when the segments include one."""
     from . import outro
 
-    move = {**MOTION[motion], "name": motion}
+    move = MOTION[motion]
     whole = whole or [False] * len(segments)
     work = captions_ass.parent
     inputs: list[str] = []
@@ -254,6 +232,7 @@ def render_stock_video(
         inputs.extend(["-i", str(path.resolve())])
         return len(inputs) // 2 - 1
 
+    table_scene = None
     last = len(segments) - 1
     for k, (seg, frame) in enumerate(zip(segments, frames)):
         # Every scene but the last runs on by one crossfade so they overlap.
@@ -269,10 +248,20 @@ def render_stock_video(
             from . import tabletop
 
             shelves = shelves or {"seed": 0, "background": None}
-            still = work / "table.jpg"
-            place = tabletop.compose(cover, still, shelves["seed"], shelves.get("background"))
-            i = add_input(still, seconds)
-            chain = _push_in(i, seconds, place, tabletop.ZOOM[motion])
+            options = tabletop.Options.parse(shelves.get("options"))
+            table_scene = tabletop.make_scene(cover, shelves["seed"], shelves.get("background"), seconds, motion,
+                                              options, shelves.get("pages", ""), shelves.get("title", ""))
+            if motion == "off" and not options.light:
+                # Nothing moves: one frame, held.
+                still = work / "table.png"
+                table_scene.frame(0.0).save(still)
+                i = add_input(still, seconds)
+                chain = f"[{i}:v]{_hold(seconds)}"
+            else:
+                clip = tabletop.make_clip(table_scene, work / "table.mp4")
+                inputs.extend(["-i", str(clip.resolve())])
+                i = len(inputs) // 2 - 1
+                chain = f"[{i}:v]setpts=PTS-STARTPTS"
         elif whole[k]:
             # The book's own picture, shown whole; no cover inset over it.
             i = add_input(frame, seconds)
@@ -324,7 +313,10 @@ def render_stock_video(
         seconds = bookcase.SECONDS
         if len(segments) > 1:
             seconds = max(bookcase.MIN_SECONDS, min(bookcase.SECONDS, segments[0].end - 0.15))
-        target = _opening_target(cover, segments, whole, layout, move, seconds)
+        if table_scene is not None and segments[0].kind == "table":
+            target = table_scene.cover_box(seconds)  # where the cover is on the table by then
+        else:
+            target = _opening_target(cover, segments, whole, layout, move, seconds)
         clip = bookcase.make_clip(cover, target, work / "opening.mp4", opening["seed"], opening.get("background"), seconds)
         inputs.extend(["-i", str(clip.resolve())])
         b = len(inputs) // 2 - 1

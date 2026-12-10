@@ -1,40 +1,44 @@
 """The "On a table" look: the book standing on a wooden table in front of
-library shelves softly out of focus, while the camera slowly moves in.
+library shelves out of focus, filmed by a camera that slowly moves round and
+in towards it.
 
-One still picture is made here, larger than the screen, and the renderer moves
-in on it (see render._push_in). The front cover is pasted in as one whole
-picture, only scaled: never redrawn, cropped, recoloured or covered. The page
-edges, board edges, shadows and the faint reflection in the table are separate
-layers drawn around it.
+The book, the table and the shelves have real places in space, and every frame
+is drawn from where the camera is at that moment, so the shelves (far behind)
+shift less than the book, and the page edges widen or narrow as the camera
+passes: the depth a single zooming picture cannot give.
+
+The front cover is drawn as one whole picture, only scaled and tilted (as the
+bookcase opening does it): never redrawn, cropped, recoloured or covered. The
+page edges, board edges, shadows and the reflection in the table are separate
+layers around it. The one exception is the "light across the cover" option,
+off unless chosen, which lets a soft band of light pass over the cover.
+
+Options (see Options): the book's thickness, a low close camera, and the light
+across the cover.
 
 Behind the book: an AI bookcase picture when those are chosen in Settings,
 otherwise a real library photo from the picture pack (free to use, no people),
-otherwise the app's drawn bookcase. Whichever it is, it is blurred the way a
-camera lens blurs what it is not focused on.
+otherwise the app's drawn bookcase, blurred the way a camera lens blurs what it
+is not focused on.
 """
 
 from __future__ import annotations
 
+import math
+import os
 import random
+import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
-from . import bookcase
+from . import bookcase, paths
 
-W, H = 1080, 1920
-SCALE = 1.25  # the still is this much larger than the screen, so moving in stays sharp
-SW, SH = int(W * SCALE), int(H * SCALE)
-
-# Where the book stands on screen before the camera moves in. It sits inside
-# TikTok's safe area and above the captions even at the strongest zoom.
-BOOK_MAX_W, BOOK_MAX_H = 600, 820
-BOOK_BOTTOM = 1170
-TABLE_TOP = 1000  # the far edge of the table on screen
-
-ZOOM = {"off": 1.0, "gentle": 1.10, "strong": 1.20}
+W, H, FPS = 1080, 1920, 30
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Library photos from the picture pack that suit the shelves behind the book
 # (checked by hand: shelves of books, no people), by their fingerprint.
@@ -45,47 +49,55 @@ LIBRARY_PHOTOS = (
     "f7e275d878323461a93b77103ba32a5a3e31f3907730f306d3fdbaf218bd34f8",  # wooden library shelves
 )
 
+# The camera's path for each Movement setting: it starts `orbit[0]` degrees
+# to the right of the book, ends `orbit[1]` degrees, and comes `dolly` closer.
+MOVES = {
+    "off": {"orbit": (18.0, 18.0), "dolly": 0.0},
+    "gentle": {"orbit": (22.0, 14.0), "dolly": 0.10},
+    "strong": {"orbit": (28.0, 12.0), "dolly": 0.20},
+}
+
+# Where the cover's centre sits on screen, and its largest size there. Kept
+# inside TikTok's safe area and above the captions for the whole move.
+FOCUS_X = 540
+SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, CAPTION_TOP = 90, 910, 220, 1280
+
 
 @dataclass(frozen=True)
-class Placement:
-    """The cover's rectangle on screen (x, y, w, h) before any zoom, and the
-    point the camera moves in on (the cover's centre)."""
-    x: float
-    y: float
-    w: float
-    h: float
+class Options:
+    thickness: str = "auto"   # "auto" (from the page count, else the title), "thin", "medium", "thick"
+    low: bool = False         # a low, close camera: the book larger, the table nearly edge on
+    light: bool = False       # a soft band of light passing over the cover now and then
 
-    @property
-    def focus(self) -> tuple[float, float]:
-        return self.x + self.w / 2, self.y + self.h / 2
-
-
-def placement(cover: Path) -> Placement:
-    with Image.open(cover) as im:
-        w, h = ImageOps.exif_transpose(im).size
-    r = min(BOOK_MAX_W / w, BOOK_MAX_H / h)
-    bw, bh = w * r, h * r
-    return Placement((W - bw) / 2, BOOK_BOTTOM - bh, bw, bh)
+    @staticmethod
+    def parse(raw: dict | None) -> "Options":
+        raw = raw or {}
+        thickness = str(raw.get("thickness", "auto"))
+        if thickness not in ("auto", "thin", "medium", "thick"):
+            thickness = "auto"
+        return Options(thickness, bool(raw.get("low")), bool(raw.get("light")))
 
 
-def zoomed_rect(place: Placement, zoom: float) -> tuple[float, float, float, float]:
-    """The cover's rectangle once the camera has moved in by `zoom` (the focus stays put)."""
-    fx, fy = place.focus
-    return (fx + (place.x - fx) * zoom, fy + (place.y - fy) * zoom, place.w * zoom, place.h * zoom)
+def depth_ratio(thickness: str, pages: str = "", title: str = "") -> float:
+    """The book's thickness as a share of its width."""
+    fixed = {"thin": 0.06, "medium": 0.10, "thick": 0.17}
+    if thickness in fixed:
+        return fixed[thickness]
+    digits = "".join(ch for ch in str(pages) if ch.isdigit())
+    if digits:
+        return min(0.22, max(0.04, 0.03 + int(digits[:5]) * 0.00022))  # 300 pages: 0.10, 600: 0.16
+    return 0.13 if "hardcover" in title.lower() or "hardback" in title.lower() else 0.10
 
 
 def library_photo(seed: int):
     """The pack's library photo for this book (the same one every time), skipping
     any held back under Pictures; None when the pack has none of them."""
     from . import stock
+    import hashlib
 
     try:
-        import hashlib
-        found = []
-        for p in stock.library():
-            if p.origin == "pack" and p.path.is_file():
-                if hashlib.sha256(p.path.read_bytes()).hexdigest() in LIBRARY_PHOTOS:
-                    found.append(p)
+        found = [p for p in stock.library() if p.origin == "pack" and p.path.is_file()
+                 and hashlib.sha256(p.path.read_bytes()).hexdigest() in LIBRARY_PHOTOS]
     except (OSError, ValueError):
         return None
     found.sort(key=lambda p: p.file)
@@ -109,7 +121,7 @@ def lens_blur(img: Image.Image, radius: float) -> Image.Image:
     copy in linear light, then enlarged (the result is smooth anyway)."""
     w, h = img.size
     q = 4
-    small = np.asarray(img.convert("RGB").resize((w // q, h // q), Image.BILINEAR), np.float32) / 255
+    small = np.asarray(img.convert("RGB").resize((max(8, w // q), max(8, h // q)), Image.BILINEAR), np.float32) / 255
     lin = small ** 2.2
     lum = lin.mean(axis=2, keepdims=True)
     lin = lin * (1 + 1.6 * np.clip((lum - 0.55) / 0.35, 0, 1) ** 2)  # highlights bloom into discs
@@ -122,209 +134,404 @@ def lens_blur(img: Image.Image, radius: float) -> Image.Image:
     return Image.fromarray(np.clip(out * 255, 0, 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)
 
 
-# ---------- the room ----------
+# ---------- the camera ----------
 
-def _backdrop(seed: int, background: Path | None, height: int) -> Image.Image:
-    """The shelves behind the table, out of focus and warmly lit."""
-    if background is not None:
-        with Image.open(background) as im:
-            back = ImageOps.fit(ImageOps.exif_transpose(im).convert("RGB"), (SW, height), Image.LANCZOS,
-                                centering=(0.5, 0.45))
-    else:
-        back, _ = bookcase.draw_bookcase(seed, SW, height)
-    back = lens_blur(back, SW * 0.028)
-    arr = np.asarray(back, np.float32)
-    # Warm lamp light, a little darker than the book so the book stands out.
-    arr = arr * np.array([1.04, 0.97, 0.86], np.float32) * 0.86
-    # Bright rooms are brought down to the same evening light as the rest.
-    mean = arr.mean()
-    if mean > 95:
-        arr *= 95 / mean
-    yy, xx = np.mgrid[0:height, 0:SW].astype(np.float32)
-    v = ((xx - SW / 2) / (SW * 0.75)) ** 2 + ((yy - height * 0.62) / (height * 0.9)) ** 2
-    arr *= np.clip(1.1 - 0.6 * v, 0.4, 1.1)[..., None]
-    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+def _ease(t: float) -> float:
+    """Slow in and out, like a camera on a slider."""
+    t = min(1.0, max(0.0, t))
+    return t * t * (3 - 2 * t)
 
 
-def _noise(rng: np.random.Generator, h: int, w: int, blur: float) -> np.ndarray:
-    n = rng.normal(0, 1, (h, w)).astype(np.float32)
-    img = Image.fromarray(((n * 40) + 128).clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(blur))
-    a = np.asarray(img, np.float32) / 128 - 1
-    return a / (a.std() + 1e-6)
+class Camera:
+    """A pinhole camera at `pos` looking at `target`, with focal length `f`
+    in screen pixels and the target drawn at screen point (px, py)."""
+
+    def __init__(self, pos, target, f: float, px: float, py: float):
+        self.pos = np.array(pos, float)
+        fwd = np.array(target, float) - self.pos
+        self.fwd = fwd / np.linalg.norm(fwd)
+        right = np.cross([0.0, 1.0, 0.0], self.fwd)
+        self.right = right / np.linalg.norm(right)
+        self.up = np.cross(self.fwd, self.right)
+        self.f, self.px, self.py = f, px, py
+
+    def project(self, p) -> tuple[float, float]:
+        v = np.array(p, float) - self.pos
+        z = max(1e-6, float(v @ self.fwd))
+        return (self.px + self.f * float(v @ self.right) / z, self.py - self.f * float(v @ self.up) / z)
+
+    def ray(self, sx: float, sy: float) -> np.ndarray:
+        d = self.fwd + self.right * (sx - self.px) / self.f - self.up * (sy - self.py) / self.f
+        return d / np.linalg.norm(d)
 
 
-def _table(seed: int, top: int, base_y: float, centre_x: float) -> Image.Image:
-    """A wooden table seen in perspective from just above: boards running
-    left to right, their seams closer together towards the far edge, the grain
-    flowing along each board, a warm pool of light behind the book, and the
-    far and near parts softly out of focus."""
-    h = SH - top
-    rng = np.random.default_rng(seed)
-    yy, xx = np.mgrid[0:h, 0:SW].astype(np.float32)
-    # Perspective: distance into the table from the row's height above the horizon.
-    horizon = -SH * 0.10  # the vanishing line, a little above the table's far edge
-    depth = 1.0 / (yy - horizon) * SH  # larger far away
-    across = (xx - SW / 2) / SW * depth * 0.6  # along the boards
+# ---------- the scene ----------
 
-    board_w = 0.62
-    board = np.floor(depth / board_w).astype(np.int32)
-    within = (depth / board_w) % 1.0
-    rows = np.random.default_rng(seed + 1).uniform(0.82, 1.12, 400).astype(np.float32)
-    tone = rows[np.clip(board, 0, 399)]
+class Scene:
+    """The book on the table and the shelves behind, ready to draw any frame.
 
-    tex = _noise(rng, 256, 2048, 1.2)  # the grain texture, long along the boards
-    ti = (np.clip(within * 255, 0, 255)).astype(np.int32)
-    tj = ((across * 380 + board * 137) % 2048).astype(np.int32)
-    grain = tex[ti, tj]
-    streaks = np.sin(within * 40 + grain * 1.6 + board * 1.7)
-    knots = _noise(rng, 64, 512, 3)[(within * 63).astype(np.int32), ((across * 90 + board * 53) % 512).astype(np.int32)]
+    World units: the book is 1 tall, standing on the table (y = 0) with its
+    cover facing the camera in the plane z = 0, centred on x = 0; the pages
+    run back to z = depth. The camera is in front (negative z)."""
 
-    wood = np.array([132, 84, 50], np.float32)
-    shade = tone * (1 + 0.11 * streaks + 0.08 * grain + 0.06 * knots)
-    seam = np.clip(1 - np.minimum(within, 1 - within) * depth * 0.9 / board_w * 18, 0, 1)  # dark gap between boards
-    shade *= 1 - 0.32 * seam * rows[np.clip(board + 7, 0, 399)]  # some seams tighter than others
+    def __init__(self, cover: Path, seed: int, background: Path | None, seconds: float,
+                 motion: str = "gentle", options: Options | None = None, pages: str = "", title: str = ""):
+        self.options = options or Options()
+        self.seconds = max(0.1, seconds)
+        self.seed = seed
+        with Image.open(cover) as im:
+            self.face = ImageOps.exif_transpose(im).convert("RGB")
+        aspect = self.face.width / self.face.height
+        self.bh, self.bw = 1.0, aspect
+        self.depth = self.bw * depth_ratio(self.options.thickness, pages, title)
+        self.move = MOVES.get(motion, MOVES["gentle"])
 
-    # Light: a warm pool behind the book, falling off towards the camera and the sides.
-    by = base_y - top
-    pool = np.exp(-((xx - centre_x) / (SW * 0.55)) ** 2 - ((yy - by * 0.75) / (h * 0.55)) ** 2)
-    light = 0.38 + 0.82 * pool
-    arr = wood * (shade * light)[..., None]
-    # A faint sheen from the light above, near the far edge.
-    sheen = np.exp(-((yy) / (h * 0.10)) ** 2) * 0.10
-    arr = arr + (255 - arr) * sheen[..., None]
-    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+        low = self.options.low
+        self.radius = 2.7 if low else 3.4          # camera distance at the start
+        self.height = 0.52 if low else 1.06        # camera height (the book is 1 tall): just above its top
+        self.target = (0.0, 0.5, 0.0)
+        self.py = 760 if low else 770
+        # The cover's largest height on screen, at the end of the move.
+        end_h = min(1000 if low else 880, (SAFE_RIGHT - SAFE_LEFT - 110) / aspect)
+        self.f = 1.0
+        cam = self._camera(1.0)
+        ys = [cam.project(p)[1] for p in self._front()]
+        self.f = end_h / (max(ys) - min(ys))
 
-    # Out of focus away from where the book stands: the far edge and the near part.
-    soft = img.filter(ImageFilter.GaussianBlur(6))
-    softer = img.filter(ImageFilter.GaussianBlur(12))
-    dist = np.abs(yy[:, :1] - by) / h
-    m1 = Image.fromarray((np.clip((dist - 0.05) / 0.25, 0, 1) * 255).astype(np.uint8).repeat(SW, 1))
-    m2 = Image.fromarray((np.clip((dist - 0.40) / 0.35, 0, 1) * 255).astype(np.uint8).repeat(SW, 1))
-    img.paste(soft, (0, 0), m1)
-    img.paste(softer, (0, 0), m2)
-    return img
+        self._build_room(background)
+        self._cover_rgba = self.face.convert("RGBA")
+        self._mirror = self._reflection_picture()
+        # Grain and vignette for the room, which is drawn at half size (it is
+        # out of focus anyway) and enlarged; the book is drawn at full size.
+        self._grain = [np.random.default_rng(seed + k).normal(0, 3.0, (H // 2, W // 2, 1)).astype(np.float32) for k in range(3)]
+        yy, xx = np.mgrid[0:H // 2, 0:W // 2].astype(np.float32) * 2
+        vig = 1.06 - 0.42 * (((xx - W / 2) / (W * 0.68)) ** 2 + ((yy - H * 0.42) / (H * 0.72)) ** 2)
+        self._vignette = np.clip(vig, 0.5, 1.06)[..., None].astype(np.float32)
+
+    # --- where things are ---
+
+    def _camera(self, p: float) -> Camera:
+        """The camera `p` of the way through the move (0 to 1)."""
+        e = _ease(p)
+        a0, a1 = self.move["orbit"]
+        angle = math.radians(a0 + (a1 - a0) * e)
+        r = self.radius * (1 - self.move["dolly"] * e)
+        tx, ty, tz = self.target
+        pos = (tx + r * math.sin(angle), self.height, tz - r * math.cos(angle))
+        return Camera(pos, self.target, self.f, FOCUS_X, self.py)
+
+    def _front(self):
+        b, h = self.bw / 2, self.bh
+        return [(-b, h, 0.0), (b, h, 0.0), (b, 0.0, 0.0), (-b, 0.0, 0.0)]
+
+    def cover_quad(self, t: float) -> list[tuple[float, float]]:
+        cam = self._camera(t / self.seconds)
+        return [cam.project(p) for p in self._front()]
+
+    def cover_box(self, t: float) -> tuple[float, float, float, float]:
+        """The box round the cover on screen at `t` seconds (x, y, w, h)."""
+        q = self.cover_quad(t)
+        xs, ys = [p[0] for p in q], [p[1] for p in q]
+        return (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+    # --- the room, made once ---
+
+    def _build_room(self, background: Path | None) -> None:
+        poses = [self._camera(p) for p in (0.0, 0.5, 1.0)]
+        # The shelves: a wall well behind the book, big enough to fill every view.
+        self.wall_z = 5.5
+        hits = []
+        for cam in poses:
+            for sx, sy in ((0, 0), (W, 0), (0, H), (W, H)):
+                d = cam.ray(sx, sy)
+                k = (self.wall_z - cam.pos[2]) / d[2]
+                hits.append(cam.pos + d * k)
+        hits = np.array(hits)
+        x0, x1 = hits[:, 0].min() * 1.08, hits[:, 0].max() * 1.08
+        y0, y1 = hits[:, 1].min() - 0.3, hits[:, 1].max() + 0.3
+        self.wall = (x0, x1, y0, y1)
+        tw = 1500
+        th = int(tw * (y1 - y0) / (x1 - x0))
+        if background is not None:
+            with Image.open(background) as im:
+                back = ImageOps.fit(ImageOps.exif_transpose(im).convert("RGB"), (tw, th), Image.LANCZOS, centering=(0.5, 0.4))
+        else:
+            back, _ = bookcase.draw_bookcase(self.seed, tw, th)
+        back = lens_blur(back, tw * 0.03)
+        arr = np.asarray(back, np.float32) * np.array([1.04, 0.97, 0.86], np.float32) * 0.86
+        if arr.mean() > 95:  # bright rooms brought down to the same evening light
+            arr *= 95 / arr.mean()
+        self.wall_tex = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+
+        # The table: from just in front of the lowest view to a little before the wall.
+        near = []
+        for cam in poses:
+            for sx in (0, W):
+                d = cam.ray(sx, H)
+                if d[1] < -1e-3:
+                    near.append(cam.pos + d * (-cam.pos[1] / d[1]))
+        near = np.array(near)
+        # Wide enough that its sides never show; its far edge about a book and
+        # a half behind, so the shelves show above it as in a real room.
+        reach = max(abs(near[:, 0]).max(), 3.0) * 1.3
+        self.table = (-reach, reach, near[:, 2].min() - 0.3, 1.5)
+        self.table_tex = self._wood()
+
+    def _wood(self) -> Image.Image:
+        """The table top as a picture in table space: x across, from the far
+        edge (top row) to the near edge (bottom row). Boards run across, the
+        grain along them; the book's shadows and a pool of light are painted
+        in, so they move with the table."""
+        x0, x1, zn, zf = self.table
+        tw, th = 2400, 1400
+        rng = np.random.default_rng(self.seed)
+        uu = np.linspace(x0, x1, tw, dtype=np.float32)[None, :]
+        zz = np.linspace(zf, zn, th, dtype=np.float32)[:, None]
+        board_w = 0.30
+        board = np.floor(zz / board_w).astype(np.int32) + 50
+        within = (zz / board_w) % 1.0
+        tones = np.random.default_rng(self.seed + 1).uniform(0.93, 1.07, 400).astype(np.float32)
+        tone = tones[np.clip(board, 0, 399)]
+
+        def noise(h, w, blur):
+            n = rng.normal(0, 1, (h, w)).astype(np.float32)
+            img = Image.fromarray(((n * 40) + 128).clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(blur))
+            a = np.asarray(img, np.float32) / 128 - 1
+            return a / (a.std() + 1e-6)
+
+        tex = noise(256, 2048, 1.2)
+        ti = np.broadcast_to((within * 255).astype(np.int32), (th, tw))
+        tj = ((uu * 260 + board * 137) % 2048).astype(np.int32)
+        grain = tex[ti, tj]
+        streaks = np.sin(within * 40 + grain * 1.6 + board * 1.7)
+        shade = tone * (1 + 0.11 * streaks + 0.08 * grain)
+        seam = np.clip(1 - np.minimum(within, 1 - within) * 60, 0, 1)
+        shade = shade * (1 - 0.22 * seam * tones[np.clip(board + 7, 0, 399)])
+        # Light: a warm pool round the book, falling off towards the camera and sides.
+        pool = np.exp(-(uu / 2.2) ** 2 - ((zz - 0.4) / 2.6) ** 2)
+        arr = np.array([132, 84, 50], np.float32) * (shade * (0.40 + 0.80 * pool))[..., None]
+        img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+
+        # The book's shadows, painted onto the table: dark right under it, a
+        # soft one cast back and to the right (light from the front left).
+        to_px = lambda x, z: ((x - x0) / (x1 - x0) * tw, (zf - z) / (zf - zn) * th)
+        b, d = self.bw / 2, self.depth
+        sh = Image.new("L", (tw, th), 0)
+        sd = ImageDraw.Draw(sh)
+        sd.polygon([to_px(-b, 0), to_px(b, 0), to_px(b + 0.35, d + 0.9), to_px(-b + 0.45, d + 0.9)], fill=150)
+        sh = sh.filter(ImageFilter.GaussianBlur(tw * 0.012))
+        ao = Image.new("L", (tw, th), 0)
+        ImageDraw.Draw(ao).rectangle([*to_px(-b - 0.012, d + 0.03), *to_px(b + 0.012, -0.008)], fill=200)
+        ao = ao.filter(ImageFilter.GaussianBlur(tw * 0.0018))
+        dark = Image.new("RGB", (tw, th), (14, 7, 3))
+        img.paste(dark, (0, 0), sh)
+        img.paste(dark, (0, 0), ao)
+
+        # Out of focus far from the book (the far end, and the part nearest the camera).
+        soft = img.filter(ImageFilter.GaussianBlur(5))
+        softer = img.filter(ImageFilter.GaussianBlur(11))
+        dist = np.abs(zz - d / 2)
+        img.paste(soft, (0, 0), Image.fromarray((np.clip((dist - 0.6) / 1.2, 0, 1) * 255).astype(np.uint8).repeat(tw, 1)))
+        img.paste(softer, (0, 0), Image.fromarray((np.clip((dist - 2.0) / 2.0, 0, 1) * 255).astype(np.uint8).repeat(tw, 1)))
+        return img
+
+    def _reflection_picture(self) -> Image.Image:
+        """The cover upside down and fading out, for its faint reflection in the table."""
+        w = 400
+        h = max(8, int(w / self.bw))
+        flipped = ImageOps.flip(self.face.resize((w, h), Image.BILINEAR)).filter(ImageFilter.GaussianBlur(3)).convert("RGBA")
+        a = (np.clip(1 - np.arange(h, dtype=np.float32) / (h * 0.32), 0, 1) ** 2 * 0.22 * 255).astype(np.uint8)
+        flipped.putalpha(Image.fromarray(a[:, None].repeat(w, 1)))
+        return flipped
+
+    # --- drawing ---
+
+    @staticmethod
+    def _warp(frame: Image.Image, picture: Image.Image, quad, resample=Image.BILINEAR) -> None:
+        xs = [p[0] for p in quad]; ys = [p[1] for p in quad]
+        x0, y0 = max(0, int(min(xs)) - 1), max(0, int(min(ys)) - 1)
+        x1, y1 = min(frame.width, int(max(xs)) + 2), min(frame.height, int(max(ys)) + 2)
+        if x1 <= x0 or y1 <= y0:
+            return
+        local = [(x - x0, y - y0) for x, y in quad]
+        warped = picture.transform((x1 - x0, y1 - y0), Image.PERSPECTIVE,
+                                   bookcase._coeffs(local, picture.width, picture.height), resample, fillcolor=(0, 0, 0, 0))
+        frame.alpha_composite(warped, (x0, y0))
+
+    def _draw_table(self, room: Image.Image, project) -> None:
+        """The table top. Its near corners can be behind the camera when it is
+        low and close, so the mapping comes from four points by the book
+        (always in front) and the table is cut off at its far edge on screen."""
+        x0, x1, zn, zf = self.table
+        tw, th = self.table_rgba.size
+        to_tex = lambda x, z: ((x - x0) / (x1 - x0) * tw, (zf - z) / (zf - zn) * th)
+        world = [(-0.5, 0.0, 0.0), (0.5, 0.0, 0.0), (0.5, 0.0, -0.6), (-0.5, 0.0, -0.6)]
+        screen = [project(p) for p in world]
+        tex = [to_tex(p[0], p[2]) for p in world]
+        a, b = [], []
+        for (x, y), (u, v) in zip(screen, tex):
+            a.append([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.append(u)
+            a.append([0, 0, 0, x, y, 1, -v * x, -v * y]); b.append(v)
+        coeffs = np.linalg.solve(np.array(a, float), np.array(b, float)).tolist()
+        # The far edge on screen, extended to the sides of the picture.
+        (ax, ay), (bx, by) = project((-1.0, 0.0, zf)), project((1.0, 0.0, zf))
+        slope = (by - ay) / (bx - ax)
+        y_left, y_right = ay - slope * ax, ay + slope * (room.width - ax)
+        top = max(0, int(min(y_left, y_right)) - 1)
+        if top >= room.height:
+            return
+        size = (room.width, room.height - top)
+        # The same mapping for a picture starting `top` rows down: PIL's
+        # u = (a x + b y + c) / (g x + h y + 1), with y moved by `top`, rescaled
+        # so the denominator's constant stays 1.
+        g, h = coeffs[6], coeffs[7]
+        k = 1 + h * top
+        shift = [coeffs[0] / k, coeffs[1] / k, (coeffs[2] + coeffs[1] * top) / k,
+                 coeffs[3] / k, coeffs[4] / k, (coeffs[5] + coeffs[4] * top) / k, g / k, h / k]
+        warped = self.table_rgba.transform(size, Image.PERSPECTIVE, shift, Image.BILINEAR, fillcolor=(0, 0, 0, 0))
+        mask = Image.new("L", size, 0)
+        ImageDraw.Draw(mask).polygon([(0, y_left - top), (size[0], y_right - top), size, (0, size[1])], fill=255)
+        alpha = Image.fromarray(np.minimum(np.asarray(warped.getchannel("A")), np.asarray(mask)))
+        warped.putalpha(alpha)
+        room.alpha_composite(warped, (0, top))
+        ImageDraw.Draw(room).line([(0, y_left), (room.width, y_right)], fill=(168, 118, 78, 200), width=1)
+
+    @staticmethod
+    def _poly(frame: Image.Image, pts, rgba) -> None:
+        xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+        x0, y0 = max(0, int(min(xs)) - 1), max(0, int(min(ys)) - 1)
+        x1, y1 = min(frame.width, int(max(xs)) + 2), min(frame.height, int(max(ys)) + 2)
+        if x1 <= x0 or y1 <= y0:
+            return
+        layer = Image.new("RGBA", (x1 - x0, y1 - y0), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).polygon([(x - x0, y - y0) for x, y in pts], fill=rgba)
+        frame.alpha_composite(layer, (x0, y0))
+
+    def _board(self) -> tuple[int, int, int]:
+        arr = np.asarray(self.face.resize((40, 60), Image.BILINEAR), np.float32)
+        edge = np.concatenate([arr[:, -3:].reshape(-1, 3), arr[:3].reshape(-1, 3), arr[-3:].reshape(-1, 3)])
+        return tuple(int(c * 0.78) for c in edge.mean(0))
+
+    def _light_band(self, t: float) -> Image.Image | None:
+        """A soft band of light sliding across the cover: once every 9 seconds, taking 3."""
+        phase = (t % 9.0) / 3.0
+        if not self.options.light or phase >= 1.0:
+            return None
+        w, h = 360, max(8, int(360 / self.bw))
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        pos = -0.4 + 1.8 * _ease(phase)  # from off the left edge to off the right
+        diag = xx / w + (yy / h) * 0.35
+        a = np.exp(-((diag - pos) / 0.12) ** 2) * 0.20
+        band = Image.new("RGBA", (w, h), (255, 246, 228, 0))
+        band.putalpha(Image.fromarray((a * 255).astype(np.uint8)))
+        return band
+
+    def frame(self, t: float) -> Image.Image:
+        cam = self._camera(t / self.seconds)
+        P = cam.project
+        half = lambda p: tuple(v / 2 for v in P(p))
+
+        # The room, at half size: shelves, table, the book's reflection.
+        room = Image.new("RGBA", (W // 2, H // 2), (20, 12, 8, 255))
+        x0, x1, y0, y1 = self.wall
+        z = self.wall_z
+        self._warp(room, self.wall_tex, [half((x0, y1, z)), half((x1, y1, z)), half((x1, y0, z)), half((x0, y0, z))])
+        self._draw_table(room, half)
+        b, h, d = self.bw / 2, self.bh, self.depth
+        self._warp(room, self._mirror, [half((-b, 0, 0)), half((b, 0, 0)), half((b, -h, 0)), half((-b, -h, 0))])
+        room = room.convert("RGB").filter(ImageFilter.GaussianBlur(0.7))  # smooth edges before enlarging
+        arr = np.asarray(room, np.float32) * self._vignette + self._grain[int(t * FPS) % len(self._grain)]
+        img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).resize((W, H), Image.BILINEAR).convert("RGBA")
+
+        # The book, at full size: the fore-edge and the top where the camera
+        # can see them, then the cover.
+        board = self._board_rgb
+        dark = tuple(int(c * 0.62) for c in board)
+        rim = 0.14
+        if cam.pos[0] > b:
+            self._poly(img, [P((b, h, 0)), P((b, h, d)), P((b, 0, d)), P((b, 0, 0))], dark + (255,))
+            inset = 0.012
+            span = 1 - rim - 0.06
+            for k in range(12):
+                za, zb = d * (0.06 + span * k / 12), d * (0.06 + span * (k + 1) / 12)
+                f = 0.80 - 0.24 * k / 11
+                self._poly(img, [P((b, h - inset, za)), P((b, h - inset, zb)), P((b, inset, zb)), P((b, inset, za))],
+                           (int(226 * f), int(214 * f), int(188 * f), 255))
+            draw = ImageDraw.Draw(img)
+            for zline in self._page_lines:
+                zl = d * (0.06 + span * zline)
+                draw.line([P((b, h - inset, zl)), P((b, inset, zl))], fill=(132, 120, 98, 255), width=1)
+        if cam.pos[1] > h:
+            self._poly(img, [P((-b, h, 0)), P((b, h, 0)), P((b, h, d)), P((-b, h, d))], board + (255,))
+            self._poly(img, [P((-b + 0.02, h, 0.06 * d)), P((b - 0.012, h, 0.06 * d)), P((b - 0.012, h, (1 - rim) * d)),
+                             P((-b + 0.02, h, (1 - rim) * d))], (218, 207, 182, 255))
+        # A dark contact line where the book meets the table.
+        ImageDraw.Draw(img).line([P((-b, 0, 0)), P((b, 0, 0)), P((b, 0, d))], fill=(10, 5, 2, 255), width=3)
+
+        quad = [P(p) for p in self._front()]
+        self._warp(img, self._cover_rgba, quad, Image.BICUBIC)
+        band = self._light_band(t)
+        if band is not None:
+            self._warp(img, band, quad)
+        return img.convert("RGB")
+
+    def prepare(self) -> "Scene":
+        self.table_rgba = self.table_tex.convert("RGBA")
+        self.wall_tex = self.wall_tex.convert("RGBA")
+        self._board_rgb = self._board()
+        rng = random.Random(self.seed)
+        self._page_lines = sorted(rng.uniform(0.03, 0.97) for _ in range(22))
+        return self
 
 
-def _board_colour(face: Image.Image) -> tuple[int, int, int]:
-    """The cover's own edge colour, read (never changed) for the board edges."""
-    arr = np.asarray(face.resize((40, 60), Image.BILINEAR), np.float32)
-    edge = np.concatenate([arr[:, -3:].reshape(-1, 3), arr[:3].reshape(-1, 3), arr[-3:].reshape(-1, 3)])
-    return tuple(int(c * 0.78) for c in edge.mean(0))
+def make_scene(cover: Path, seed: int, background: Path | None, seconds: float, motion: str = "gentle",
+               options: Options | None = None, pages: str = "", title: str = "") -> Scene:
+    return Scene(cover, seed, background, seconds, motion, options, pages, title).prepare()
 
 
-def _poly(img: Image.Image, pts, rgba) -> None:
-    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(layer).polygon(pts, fill=rgba)
-    img.alpha_composite(layer)
+def make_clip(scene: Scene, out: Path, workers: int | None = None) -> Path:
+    """Writes the scene as a silent video of scene.seconds. The frames are
+    shared out between a few threads, each with its own encoder, and the
+    pieces joined at the end (no re-encoding)."""
+    frames = max(1, round(scene.seconds * FPS))
+    workers = workers or max(1, min(4, (os.cpu_count() or 2) // 2))
+    bounds = [round(frames * k / workers) for k in range(workers + 1)]
+    parts = [out.with_name(f"{out.stem}-part{k}.mp4") for k in range(workers)]
+    errors: list[str] = []
 
+    def run(k: int) -> None:
+        ff = subprocess.Popen(
+            [str(paths.FFMPEG), "-y", "-hide_banner", "-loglevel", "error",
+             "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+             "-x264-params", "no-fast-pskip=1:deadzone-inter=0", str(parts[k])],
+            stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_NO_WINDOW,
+        )
+        try:
+            for n in range(bounds[k], bounds[k + 1]):
+                ff.stdin.write(scene.frame(n / FPS).tobytes())
+            ff.stdin.close()
+            if ff.wait() != 0:
+                errors.append(ff.stderr.read().decode(errors="replace").strip())
+        except Exception as e:  # noqa: BLE001 - reported below
+            errors.append(str(e))
+        finally:
+            if ff.poll() is None:
+                ff.kill()
 
-def _soft(img: Image.Image, mask: Image.Image, rgb, blur: float) -> None:
-    img.paste(Image.new("RGBA", img.size, rgb + (255,)), (0, 0), mask.filter(ImageFilter.GaussianBlur(blur)))
-
-
-def _lerp(a, b, t):
-    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
-
-
-# ---------- the still ----------
-
-def compose(cover: Path, out: Path, seed: int, background: Path | None = None) -> Placement:
-    """Writes the still (SW x SH) to `out` and returns where the cover sits on screen."""
-    with Image.open(cover) as im:
-        face = ImageOps.exif_transpose(im).convert("RGB")
-    place = placement(cover)
-    s = SCALE
-    x, y, w, h = place.x * s, place.y * s, place.w * s, place.h * s
-    top = int(TABLE_TOP * s)
-    TL, TR, BR, BL = (x, y), (x + w, y), (x + w, y + h), (x, y + h)
-
-    img = Image.new("RGBA", (SW, SH), (0, 0, 0, 255))
-    back = _backdrop(seed, background, top + 40)
-    img.paste(back, (0, 0))
-    table = _table(seed, top, BL[1], x + w / 2)
-
-    # The table is lightly glossy: the shelves and the book show faintly in it.
-    mirror = ImageOps.flip(back.crop((0, top + 40 - 220, SW, top + 40))).filter(ImageFilter.GaussianBlur(10))
-    fade = np.clip(1 - np.arange(220, dtype=np.float32) / 220, 0, 1) ** 1.5 * 0.16
-    table.paste(mirror, (0, 0), Image.fromarray((fade[:, None] * 255).astype(np.uint8).repeat(SW, 1)))
-    img.paste(table, (0, top))
-    # The table's far edge: a thin lit line and a shadow just under it on the backdrop.
-    edge = Image.new("L", img.size, 0)
-    ImageDraw.Draw(edge).rectangle([0, top - 10, SW, top], fill=120)
-    _soft(img, edge, (10, 5, 2), 6)
-    ImageDraw.Draw(img).rectangle([0, top, SW, top + 2], fill=(168, 118, 78, 255))
-
-    # The book's reflection in the table: a flipped copy below its base,
-    # blurred and fading quickly. A separate layer; the cover is not touched.
-    rh = int(h * 0.30)
-    refl = ImageOps.flip(face.resize((round(w), round(h)), Image.LANCZOS)).crop((0, 0, round(w), rh))
-    refl = refl.filter(ImageFilter.GaussianBlur(4)).convert("RGBA")
-    a = (np.clip(1 - np.arange(rh, dtype=np.float32) / rh, 0, 1) ** 2 * 0.22 * 255).astype(np.uint8)
-    refl.putalpha(Image.fromarray(a[:, None].repeat(round(w), 1)))
-    img.alpha_composite(refl, (round(x), round(BL[1]) + 2))
-
-    # The book's depth, seen from a little above and to the right: the top
-    # and the fore-edge (pages) show, receding up and to the right.
-    depth = (w * 0.065, -w * 0.03)
-    back_of = lambda p: (p[0] + depth[0], p[1] + depth[1])
-
-    # Shadows: a soft one cast back and to the right (light from the front
-    # left), ambient darkness all round the base, and a tight contact line.
-    cast = Image.new("L", img.size, 0)
-    ImageDraw.Draw(cast).polygon([BL, BR, (BR[0] + w * 0.34, BR[1] - h * 0.07), (BL[0] + w * 0.42, BL[1] - h * 0.07)], fill=170)
-    _soft(img, cast, (16, 8, 4), w * 0.05)
-    ao = Image.new("L", img.size, 0)
-    ImageDraw.Draw(ao).ellipse([BL[0] - w * 0.08, BL[1] - h * 0.035, back_of(BR)[0] + w * 0.08, BL[1] + h * 0.03], fill=170)
-    _soft(img, ao, (12, 6, 3), w * 0.035)
-    contact = Image.new("L", img.size, 0)
-    ImageDraw.Draw(contact).line([(BL[0] - 2, BL[1] + 1), (back_of(BR)[0] + 2, back_of(BR)[1] + 1)], fill=235, width=max(3, int(w * 0.012)))
-    _soft(img, contact, (6, 3, 1), w * 0.006)
-
-    board = _board_colour(face)
-    dark_board = tuple(int(c * 0.62) for c in board)
-    rim = 0.14  # how much of the depth the back board takes
-
-    # Fore-edge (right side): the back board, then the pages in shade.
-    _poly(img, [TR, back_of(TR), back_of(BR), BR], dark_board + (255,))
-    p0, p1 = _lerp(TR, back_of(TR), 0.08), _lerp(TR, back_of(TR), 1 - rim)
-    q0, q1 = _lerp(BR, back_of(BR), 0.08), _lerp(BR, back_of(BR), 1 - rim)
-    inset = h * 0.012
-    pages = [(p0[0], p0[1] + inset), (p1[0], p1[1] + inset), (q1[0], q1[1] - inset), (q0[0], q0[1] - inset)]
-    for k in range(12):
-        a0, a1 = _lerp(pages[0], pages[1], k / 12), _lerp(pages[0], pages[1], (k + 1) / 12)
-        b0, b1 = _lerp(pages[3], pages[2], k / 12), _lerp(pages[3], pages[2], (k + 1) / 12)
-        f = 0.78 - 0.24 * k / 11
-        _poly(img, [a0, a1, b1, b0], (int(226 * f), int(214 * f), int(188 * f), 255))
-    rng = random.Random(seed)
-    lines = ImageDraw.Draw(img)
-    for _ in range(26):  # uneven page lines, as real page edges are
-        t = rng.uniform(0.04, 0.96)
-        a, b = _lerp(pages[0], pages[1], t), _lerp(pages[3], pages[2], t)
-        lines.line([a, b], fill=(132, 120, 98, rng.randint(70, 150)), width=1)
-
-    # Top: the back board, then the page tops, lit from above.
-    _poly(img, [TL, back_of(TL), back_of(TR), TR], board + (255,))
-    t0, t1 = _lerp(TL, back_of(TL), 0.08), _lerp(TL, back_of(TL), 1 - rim)
-    u0, u1 = _lerp(TR, back_of(TR), 0.08), _lerp(TR, back_of(TR), 1 - rim)
-    tops = [(t0[0] + w * 0.02, t0[1]), (t1[0] + w * 0.02, t1[1]), (u1[0] - w * 0.01, u1[1]), (u0[0] - w * 0.01, u0[1])]
-    _poly(img, tops, (218, 207, 182, 255))
-
-    # Fine film grain and a soft vignette over the whole room (not the cover).
-    arr = np.asarray(img.convert("RGB"), np.float32)
-    yy, xx = np.mgrid[0:SH, 0:SW].astype(np.float32)
-    vig = 1.06 - 0.42 * (((xx - SW / 2) / (SW * 0.68)) ** 2 + ((yy - SH * 0.42) / (SH * 0.72)) ** 2)
-    arr *= np.clip(vig, 0.5, 1.06)[..., None]
-    arr += np.random.default_rng(seed).normal(0, 3.2, (SH, SW, 1)).astype(np.float32)
-    img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8)).convert("RGBA")
-
-    # A faint dark line just outside the cover's edge, where the board meets
-    # the room, so it does not look cut out. Drawn around the cover, not on it.
-    outline = Image.new("L", img.size, 0)
-    ImageDraw.Draw(outline).rectangle([x - 2, y - 1, x + w + 1, y + h + 1], outline=150, width=3)
-    _soft(img, outline, (14, 8, 6), 1.5)
-
-    # The cover itself, whole and untouched, only scaled.
-    img.alpha_composite(face.resize((round(w), round(h)), Image.LANCZOS).convert("RGBA"), (round(x), round(y)))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    img.convert("RGB").save(out, quality=95)
-    return place
+    threads = [threading.Thread(target=run, args=(k,)) for k in range(workers)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    if errors:
+        raise RuntimeError(f"making the On a table scene failed: {errors[0]}")
+    listing = out.with_name(f"{out.stem}-parts.txt")
+    listing.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
+    subprocess.run([str(paths.FFMPEG), "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0",
+                    "-i", str(listing), "-c", "copy", str(out)], check=True, capture_output=True,
+                   creationflags=_NO_WINDOW, cwd=out.parent)
+    for p in parts:
+        p.unlink(missing_ok=True)
+    listing.unlink(missing_ok=True)
+    return out

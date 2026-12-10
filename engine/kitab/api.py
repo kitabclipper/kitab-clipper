@@ -459,8 +459,17 @@ def cmd_voices(language: str = "en") -> list[dict]:
     return plugin_voice.available() + built_in + online
 
 
+def _table_options(raw: str) -> dict:
+    """The On a table choices sent by the app as JSON; anything unreadable means the defaults."""
+    try:
+        value = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover", motion: str = "gentle", outro: str = "on",
-               language: str = "en", opening: str = "off") -> dict:
+               language: str = "en", opening: str = "off", table: str = "{}") -> dict:
     from .pipeline import make_video
 
     settings = google.load_settings()
@@ -476,7 +485,8 @@ def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover"
     result = make_video(book_id, length, voice, on_progress=lambda s: _emit({"progress": s}),
                         layout=layout, motion=motion, outro=outro_opts, recording=own, native=native,
                         opening=(settings.get("bookcase_style", "drawn") if opening == "on" else None),
-                        shelves_style=settings.get("bookcase_style", "drawn"))
+                        shelves_style=settings.get("bookcase_style", "drawn"),
+                        table_options=_table_options(table))
     from . import deepgram_voice
 
     if isinstance(voice, deepgram_voice.DeepgramVoice):
@@ -602,7 +612,7 @@ def main(argv: list[str]) -> int:
         elif cmd == "voice-samples":
             data = cmd_voice_samples(stdin_json())
         elif cmd == "render":
-            data = cmd_render(args[0], int(args[1]), args[2], *args[3:8])
+            data = cmd_render(args[0], int(args[1]), args[2], *args[3:9])
         elif cmd == "pictures":
             data = cmd_pictures()
         elif cmd == "add-pictures":
