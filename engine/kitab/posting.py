@@ -1,0 +1,113 @@
+"""What goes with a video when it is posted: TikTok's caption, YouTube's
+title and description. Built from the book's own details with a template
+from Settings. Nothing here invents facts about the book: the title, author,
+link and the blurb's opening sentence are used exactly as stored.
+
+Also a small log of where each video was posted, so the library can say
+"Posted to TikTok".
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+
+from . import paths
+from .book import Book, load_book
+from .script import split_sentences
+
+SITES = ("tiktok", "youtube")
+DEFAULT_TEMPLATE = "{title} by {author}\n\n{hook}\n\nFind it at {link}\n\n{tags}"
+DEFAULT_TAGS = "#books #booktok #reading #amibookstore"
+PLACEHOLDERS = ("{title}", "{author}", "{hook}", "{link}", "{tags}")
+
+TIKTOK_MAX = 2200       # TikTok's caption limit (kept to the older, stricter one)
+YT_TITLE_MAX = 100      # YouTube's title limit
+YT_DESC_MAX = 5000      # YouTube's description limit
+HOOK_MAX = 220
+
+
+def hook(book: Book) -> str:
+    """The blurb's first real sentence (a heading line is skipped)."""
+    for line in split_sentences(book.narration_blurb().value):
+        if len(line.split()) >= 5:
+            if len(line) <= HOOK_MAX:
+                return line
+            cut = line[:HOOK_MAX].rsplit(" ", 1)[0].rstrip(",;:")
+            return cut + "…"
+    return ""
+
+
+def fill(template: str, values: dict[str, str]) -> str:
+    """Puts the book's details into the template. A line whose placeholders
+    are all empty is left out, so a book with no link has no "Find it at"."""
+    lines = []
+    for line in template.splitlines():
+        used = [p for p in PLACEHOLDERS if p in line]
+        if used and not any(values.get(p.strip("{}"), "").strip() for p in used):
+            continue
+        for p in PLACEHOLDERS:
+            line = line.replace(p, values.get(p.strip("{}"), ""))
+        lines.append(line.rstrip())
+    text = "\n".join(lines)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _clip(text: str, most: int) -> str:
+    if len(text) <= most:
+        return text
+    return text[: most - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+
+def texts(book: Book, template: str = "", tags: str = "") -> dict:
+    template = template.strip() or DEFAULT_TEMPLATE
+    tags = " ".join(t if t.startswith("#") else "#" + t for t in (tags or DEFAULT_TAGS).split())
+    values = {
+        "title": book.title.value.strip(),
+        "author": book.author.value.strip(),
+        "hook": hook(book),
+        "link": book.link,
+        "tags": tags,
+    }
+    # YouTube refuses < and > in titles and descriptions.
+    no_angles = lambda s: s.replace("<", "(").replace(">", ")")
+    yt_title = values["title"] + (f" by {values['author']}" if values["author"] else "")
+    return {
+        "tiktok": {"caption": _clip(fill(template, values), TIKTOK_MAX)},
+        "youtube": {
+            "title": _clip(no_angles(yt_title), YT_TITLE_MAX),
+            "description": _clip(no_angles(fill(template, {**values, "tags": (tags + " #Shorts").strip()})), YT_DESC_MAX),
+        },
+    }
+
+
+# ---------- Where each video was posted ----------
+
+def _log_file():
+    return paths.DATA / "posts.json"
+
+
+def load_log() -> list[dict]:
+    try:
+        return json.loads(_log_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def mark(book_id: str, length: int, site: str, posted: bool) -> list[dict]:
+    """Records (or removes) that this book's video of this length went to a site."""
+    if site not in SITES:
+        raise ValueError(f"site must be one of {SITES}")
+    load_book(book_id, check_cover=False)  # must be a real book
+    log = [e for e in load_log() if not (e["book_id"] == book_id and e["length"] == length and e["site"] == site)]
+    if posted:
+        log.append({"book_id": book_id, "length": length, "site": site,
+                    "when": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    _log_file().parent.mkdir(parents=True, exist_ok=True)
+    _log_file().write_text(json.dumps(log, indent=2), encoding="utf-8")
+    return [e for e in log if e["book_id"] == book_id]
+
+
+def for_book(book_id: str) -> list[dict]:
+    return [e for e in load_log() if e["book_id"] == book_id]

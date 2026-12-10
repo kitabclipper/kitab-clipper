@@ -53,6 +53,11 @@ def _book_json(book: Book) -> dict:
         p = paths.RENDERS / book.book_id / f"{n}s" / f"{book.book_id}-{n}s.mp4"
         if p.exists():
             renders.append({"length": n, "path": str(p), "stale": p.stat().st_mtime < edited})
+    from . import posting
+
+    posted = posting.for_book(book.book_id)
+    for r in renders:
+        r["posted"] = sorted(e["site"] for e in posted if e["length"] == r["length"])
     data["renders"] = renders
     return data
 
@@ -287,6 +292,21 @@ def cmd_settings_get() -> dict:
     return {**google.public_settings(), "languages": LANGUAGES}
 
 
+def cmd_post_texts(payload: dict) -> dict:
+    """The caption, title and description for posting this book's video."""
+    from . import posting
+
+    book = load_book(str(payload["book_id"]), check_cover=False)
+    settings = google.load_settings()
+    return posting.texts(book, settings.get("post_template", ""), settings.get("post_tags", ""))
+
+
+def cmd_mark_posted(payload: dict) -> list[dict]:
+    from . import posting
+
+    return posting.mark(str(payload["book_id"]), int(payload["length"]), str(payload["site"]), bool(payload["posted"]))
+
+
 def cmd_settings_set(payload: dict) -> dict:
     changes = {}
     if "google_api_key" in payload:
@@ -297,6 +317,10 @@ def cmd_settings_set(payload: dict) -> dict:
         changes["outro_text"] = str(payload["outro_text"]).strip()[:200]
     if "outro_spoken" in payload:
         changes["outro_spoken"] = bool(payload["outro_spoken"])
+    if "post_template" in payload:
+        changes["post_template"] = str(payload["post_template"]).strip()[:1500]
+    if "post_tags" in payload:
+        changes["post_tags"] = " ".join(str(payload["post_tags"]).split())[:300]
     google.save_settings(changes)
     return cmd_settings_get()
 
@@ -494,6 +518,10 @@ def main(argv: list[str]) -> int:
             data = cmd_restore_book(args[0])
         elif cmd == "voices":
             data = cmd_voices()
+        elif cmd == "post-texts":
+            data = cmd_post_texts(stdin_json())
+        elif cmd == "mark-posted":
+            data = cmd_mark_posted(stdin_json())
         elif cmd == "voice-samples":
             data = cmd_voice_samples(stdin_json())
         elif cmd == "render":

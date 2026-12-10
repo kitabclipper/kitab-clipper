@@ -53,6 +53,8 @@ def public_settings() -> dict:
         "glossary": s.get("glossary", ""),
         "outro_text": s.get("outro_text", ""),
         "outro_spoken": bool(s.get("outro_spoken", False)),
+        "post_template": s.get("post_template", ""),
+        "post_tags": s.get("post_tags", ""),
     }
 
 

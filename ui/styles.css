@@ -567,3 +567,20 @@ fieldset.field > legend, .blurb-head label { font-weight: 600; font-size: 13px; 
 .btn.is-live { background: var(--error-ink); border-color: var(--error-ink); color: var(--paper); }
 
 @media (prefers-reduced-motion: reduce) { .mic-meter span { transition: none; } }
+
+/* ---------- Post it ---------- */
+
+.post-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.post-panel h4 { margin: 0 0 6px; }
+.post-sites { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 12px 0; }
+.post-site { display: grid; gap: 8px; align-content: start; padding: 14px; border: 1px solid var(--rule); border-radius: var(--radius-md); background: var(--surface); }
+.post-site-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.posted-check { margin: 0; }
+.post-status { margin: 0; font-size: 14px; line-height: 1.5; min-height: 0; }
+.post-status:empty { display: none; }
+.post-status.is-error { color: var(--error-ink); background: var(--error-bg); padding: 8px 10px; border-radius: var(--radius-sm); }
+.post-status.is-done { color: var(--ink); background: var(--gilt-wash); padding: 8px 10px; border-radius: var(--radius-sm); }
+.post-text { margin-bottom: 0; }
+.post-site .copy-btn { justify-self: start; margin-top: -2px; }
+.book-item .posted { display: block; font-size: 12px; color: var(--gilt); margin-top: 2px; }
+.book-item .posted:empty { display: none; }

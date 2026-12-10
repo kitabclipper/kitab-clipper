@@ -187,6 +187,43 @@
             <p class="fine-print" id="result-meta"></p>
             <button type="button" class="btn" id="reveal-btn">Show in folder</button>
           </div>
+
+          <div class="post-panel" id="post-panel" aria-labelledby="post-heading">
+            <h4 id="post-heading" class="col-label">Post it</h4>
+            <p class="fine-print">Opens the site's own upload page in a window here. Sign in there yourself the first time; it stays signed in. The video and words go in for you, and you choose who sees it, schedule it if you like, and press Post on the site.</p>
+            <div class="post-sites">
+              <div class="post-site" data-site="tiktok">
+                <div class="post-site-head">
+                  <button type="button" class="btn btn-primary post-btn" data-site="tiktok">Post to TikTok</button>
+                  <label class="check-field posted-check"><input type="checkbox" data-site="tiktok"><span>Posted</span></label>
+                </div>
+                <p class="post-status" data-site="tiktok" role="status" aria-live="polite"></p>
+                <label class="field post-text">
+                  <span>Caption</span>
+                  <textarea rows="6" data-field="caption" data-site="tiktok" spellcheck="true"></textarea>
+                </label>
+                <button type="button" class="btn btn-quiet btn-small copy-btn" data-copy="caption" data-site="tiktok">Copy caption</button>
+              </div>
+              <div class="post-site" data-site="youtube">
+                <div class="post-site-head">
+                  <button type="button" class="btn btn-primary post-btn" data-site="youtube">Post to YouTube</button>
+                  <label class="check-field posted-check"><input type="checkbox" data-site="youtube"><span>Posted</span></label>
+                </div>
+                <p class="post-status" data-site="youtube" role="status" aria-live="polite"></p>
+                <label class="field post-text">
+                  <span>Title</span>
+                  <input data-field="title" data-site="youtube" maxlength="100">
+                </label>
+                <button type="button" class="btn btn-quiet btn-small copy-btn" data-copy="title" data-site="youtube">Copy title</button>
+                <label class="field post-text">
+                  <span>Description</span>
+                  <textarea rows="6" data-field="description" data-site="youtube" spellcheck="true"></textarea>
+                </label>
+                <button type="button" class="btn btn-quiet btn-small copy-btn" data-copy="description" data-site="youtube">Copy description</button>
+              </div>
+            </div>
+            <p class="fine-print">Edit the words here before pressing Post; what you see is what goes in. If a site changes its page and filling in stops working, use Copy and Show in folder to post by hand.</p>
+          </div>
         </section>
       </article>
     </main>
@@ -383,6 +420,17 @@
         <input type="checkbox" name="outro_spoken">
         <span>Read it out too</span>
       </label>
+
+      <label class="field">
+        <span>Words for posting <em>(optional)</em></span>
+        <textarea name="post_template" rows="6" spellcheck="false" aria-describedby="post-template-help" placeholder="{title} by {author}&#10;&#10;{hook}&#10;&#10;Find it at {link}&#10;&#10;{tags}"></textarea>
+      </label>
+      <p class="fine-print field-note" id="post-template-help">The TikTok caption and YouTube description. {title}, {author} and {link} are the book's own; {hook} is the blurb's first sentence; {tags} are the hashtags below. A line is left out when its details are missing. Leave it empty for the layout shown.</p>
+      <label class="field">
+        <span>Hashtags</span>
+        <input name="post_tags" maxlength="300" aria-describedby="post-tags-help" placeholder="#books #booktok #reading #amibookstore">
+      </label>
+      <p class="fine-print field-note" id="post-tags-help">Separated by spaces. YouTube also gets #Shorts.</p>
 
       <p class="form-error" id="settings-error" role="alert" hidden></p>
 

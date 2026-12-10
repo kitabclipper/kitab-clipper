@@ -101,6 +101,13 @@ async function loadLibrary(selectId) {
   if (next) selectBook(next.book_id);
 }
 
+// "Posted to TikTok and YouTube" under a book in the library, from any length.
+function postedLine(book) {
+  const sites = new Set((book.renders ?? []).flatMap((r) => r.posted ?? []));
+  const names = ["tiktok", "youtube"].filter((s) => sites.has(s)).map((s) => (s === "tiktok" ? "TikTok" : "YouTube"));
+  return names.length ? `Posted to ${names.join(" and ")}` : "";
+}
+
 function renderLibrary() {
   const list = $("book-list");
   list.replaceChildren();
@@ -120,7 +127,10 @@ function renderLibrary() {
     } else {
       btn.append(
         el("img", { src: assetUrl(book.cover_path), alt: "" }),
-        el("span", {}, el("span", { className: "t", textContent: book.title.value }), el("span", { className: "a", textContent: book.author.value })),
+        el("span", {},
+          el("span", { className: "t", textContent: book.title.value }),
+          el("span", { className: "a", textContent: book.author.value }),
+          el("span", { className: "posted", textContent: postedLine(book) })),
       );
       btn.addEventListener("click", () => selectBook(book.book_id));
     }
@@ -742,6 +752,8 @@ function showResult(result, note) {
     ...used.map((p) => el("li", {}, el("img", { src: assetUrl(p.thumb ?? p.path), alt: p.tags.join(", ") || "Stock picture", title: pictureTitle(p), loading: "lazy" }))),
   );
   $("result-meta").textContent = note ?? `${result.seconds} seconds, saved in the library folder.`;
+  loadPostTexts();
+  showPosted();
 }
 
 $("render-btn").addEventListener("click", async () => {
@@ -781,6 +793,102 @@ $("reveal-btn").addEventListener("click", () => {
   const path = $("player").dataset.path;
   if (path) tauri.opener.revealItemInDir(path);
 });
+
+// ---------- Post it (milestone 10: TikTok and YouTube) ----------
+
+const postFields = (site) => document.querySelectorAll(`#post-panel [data-field][data-site="${site}"]`);
+const postStatus = (site) => document.querySelector(`.post-status[data-site="${site}"]`);
+let postBookId = null;
+
+// Fills the caption, title and description from the book and the Settings
+// template. Kept as typed while the same book stays open.
+async function loadPostTexts(force = false) {
+  const book = state.selected;
+  if (!book) return;
+  if (!force && postBookId === book.book_id) return;
+  postBookId = book.book_id;
+  for (const site of ["tiktok", "youtube"]) postStatus(site).textContent = "";
+  try {
+    const texts = await engine(["post-texts"], JSON.stringify({ book_id: book.book_id }));
+    if (state.selected?.book_id !== book.book_id) return;
+    for (const site of ["tiktok", "youtube"]) for (const f of postFields(site)) f.value = texts[site][f.dataset.field] ?? "";
+  } catch (err) {
+    postStatus("tiktok").textContent = `The words for posting could not be made: ${err}`;
+    postStatus("tiktok").classList.add("is-error");
+  }
+}
+
+function showPosted() {
+  const render = state.selected?.renders?.find((r) => r.length === selectedLength());
+  for (const box of document.querySelectorAll(".posted-check input")) {
+    box.checked = Boolean(render?.posted?.includes(box.dataset.site));
+  }
+}
+
+for (const button of document.querySelectorAll(".post-btn")) {
+  button.addEventListener("click", async () => {
+    const site = button.dataset.site;
+    const video = $("player").dataset.path;
+    const status = postStatus(site);
+    status.classList.remove("is-error", "is-done");
+    if (!video) return;
+    const texts = Object.fromEntries([...postFields(site)].map((f) => [f.dataset.field, f.value.trim()]));
+    if (Object.values(texts).some((t) => !t)) {
+      status.textContent = site === "tiktok" ? "Write a caption first." : "Write a title and description first.";
+      status.classList.add("is-error");
+      return;
+    }
+    status.textContent = "Opening the upload page…";
+    try {
+      await invoke("open_post", { siteKey: site, video, texts });
+    } catch (err) {
+      status.textContent = String(err);
+      status.classList.add("is-error");
+    }
+  });
+}
+
+tauri.event.listen("post-status", (e) => {
+  const { site, step, message } = e.payload;
+  const status = postStatus(site);
+  status.textContent = message;
+  status.classList.toggle("is-error", step === "error" || step === "partial");
+  status.classList.toggle("is-done", step === "done");
+});
+
+for (const button of document.querySelectorAll(".copy-btn")) {
+  const label = button.textContent;
+  button.addEventListener("click", async () => {
+    const field = document.querySelector(`#post-panel [data-field="${button.dataset.copy}"][data-site="${button.dataset.site}"]`);
+    try {
+      await navigator.clipboard.writeText(field.value);
+      button.textContent = "Copied";
+    } catch {
+      field.select();
+      button.textContent = "Selected: press Ctrl+C";
+    }
+    setTimeout(() => (button.textContent = label), 2000);
+  });
+}
+
+for (const box of document.querySelectorAll(".posted-check input")) {
+  box.addEventListener("change", async () => {
+    const book = state.selected;
+    if (!book) return;
+    try {
+      const posted = await engine(["mark-posted"], JSON.stringify({
+        book_id: book.book_id, length: selectedLength(), site: box.dataset.site, posted: box.checked,
+      }));
+      for (const r of book.renders ?? []) r.posted = posted.filter((e) => e.length === r.length).map((e) => e.site);
+      const badge = document.querySelector(`.book-item[data-id="${CSS.escape(book.book_id)}"] .posted`);
+      if (badge) badge.textContent = postedLine(book);
+    } catch (err) {
+      box.checked = !box.checked;
+      postStatus(box.dataset.site).textContent = `Could not save that: ${err}`;
+      postStatus(box.dataset.site).classList.add("is-error");
+    }
+  });
+}
 
 // ---------- Translation ----------
 
@@ -1679,6 +1787,8 @@ $("open-settings").addEventListener("click", async () => {
   $("settings-form").elements.glossary.value = state.settings?.glossary ?? "";
   $("settings-form").elements.outro_text.value = state.settings?.outro_text ?? "";
   $("settings-form").elements.outro_spoken.checked = Boolean(state.settings?.outro_spoken);
+  $("settings-form").elements.post_template.value = state.settings?.post_template ?? "";
+  $("settings-form").elements.post_tags.value = state.settings?.post_tags ?? "";
   showKeyStatus();
   $("settings-dialog").showModal();
 });
@@ -1714,12 +1824,19 @@ $("remove-key-btn").addEventListener("click", async (e) => {
 $("settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.target.elements;
-  const payload = { glossary: form.glossary.value, outro_text: form.outro_text.value, outro_spoken: form.outro_spoken.checked };
+  const payload = {
+    glossary: form.glossary.value,
+    outro_text: form.outro_text.value,
+    outro_spoken: form.outro_spoken.checked,
+    post_template: form.post_template.value,
+    post_tags: form.post_tags.value,
+  };
   const key = form.google_api_key.value.trim();
   if (key) payload.google_api_key = key;
   if (await saveSettings(payload, $("settings-save"), "Saving…")) {
     $("settings-dialog").close();
     updateOutroNote();
+    if (!$("result").hidden) loadPostTexts(true);
   }
 });
 

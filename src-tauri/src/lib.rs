@@ -11,12 +11,13 @@ use std::process::{Command, Stdio};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
+mod post;
 mod store;
 
 /// The app folder is the first parent of the executable that holds the
 /// engine. In development that is the project folder; in the portable zip
 /// it is the folder next to KitabClipper.exe.
-fn app_root() -> Result<PathBuf, String> {
+pub(crate) fn app_root() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     exe.ancestors()
         .find(|dir| dir.join("engine").join("kitab").join("__init__.py").is_file())
@@ -106,6 +107,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(store::PendingCapture::default())
+        .manage(post::PostJobs::default())
         .setup(|app| {
             // Covers and rendered videos live in data\. Only that folder is
             // readable by the window, and only for this run of the app.
@@ -115,7 +117,7 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(root.join("stock"), true)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, store::open_store])
+        .invoke_handler(tauri::generate_handler![engine, store::open_store, post::open_post])
         .run(tauri::generate_context!())
         .expect("error while running Kitab Clipper");
 }
