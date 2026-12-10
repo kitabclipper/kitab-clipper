@@ -475,7 +475,8 @@ def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover"
     voice = None if own else make_voice(voice_name, video_language)
     result = make_video(book_id, length, voice, on_progress=lambda s: _emit({"progress": s}),
                         layout=layout, motion=motion, outro=outro_opts, recording=own, native=native,
-                        opening=(settings.get("bookcase_style", "drawn") if opening == "on" else None))
+                        opening=(settings.get("bookcase_style", "drawn") if opening == "on" else None),
+                        shelves_style=settings.get("bookcase_style", "drawn"))
     from . import deepgram_voice
 
     if isinstance(voice, deepgram_voice.DeepgramVoice):

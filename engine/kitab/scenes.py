@@ -6,6 +6,8 @@ Layouts:
           stock pictures replace the blurred background, one per scene
   scenes  title read over the full cover, then full-screen stock pictures
           with a small cover in the corner, then the full cover again
+  table   the book standing on a table in front of blurred library shelves,
+          the camera slowly moving in (one scene, no stock pictures)
 
 A scene follows the narration: one per blurb sentence, long sentences split
 at a word, very short ones merged, so pictures change with what is said.
@@ -18,7 +20,7 @@ from dataclasses import dataclass
 
 from .voice import Word
 
-LAYOUTS = ("cover", "behind", "scenes")
+LAYOUTS = ("cover", "behind", "scenes", "table")
 MIN_SCENE = 2.5
 MAX_SCENE = 6.5
 END_COVER_MIN = 0.8
@@ -26,7 +28,7 @@ END_COVER_MIN = 0.8
 
 @dataclass(frozen=True)
 class Segment:
-    kind: str     # "cover" or "stock"
+    kind: str     # "cover", "stock", "table" or "outro"
     start: float
     end: float
     text: str     # what is said during it, for picking a picture
@@ -53,6 +55,8 @@ def _chunks(words: list[Word]) -> list[list[Word]]:
 def plan(words: list[Word], intro_lines: int, video_len: float, layout: str) -> list[Segment]:
     if layout not in LAYOUTS:
         raise ValueError(f"layout must be one of {LAYOUTS}")
+    if layout == "table":
+        return [Segment("table", 0.0, video_len, "")]
     if layout == "cover" or not words:
         return [Segment("cover", 0.0, video_len, "")]
 
