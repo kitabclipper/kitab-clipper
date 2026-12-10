@@ -73,7 +73,7 @@
             <h3 id="translation-heading" class="section-label">English translation</h3>
             <p class="fine-print" id="translation-status"></p>
             <div id="translation-empty">
-              <p>The video is narrated in English, so this book needs a translation first. Google translates it, then you check it and approve it.</p>
+              <p>An English video needs a translation first: Google translates it, then you check it and approve it. A video in the book's own language needs none; choose it under Language of the video.</p>
               <button type="button" class="btn btn-primary" id="translate-btn">Translate with Google</button>
             </div>
             <form id="translation-form" class="translation" hidden novalidate>
@@ -109,6 +109,13 @@
 
           <section class="setup" aria-labelledby="setup-heading">
             <h3 id="setup-heading" class="section-label">Make a video</h3>
+
+            <fieldset class="lengths video-language" id="language-choice" hidden>
+              <legend>Language of the video</legend>
+              <label><input type="radio" name="video-language" value="en" checked><span>English, translated</span></label>
+              <label><input type="radio" name="video-language" value="native"><span id="native-label">Its own language</span></label>
+            </fieldset>
+            <p class="fine-print layout-note" id="language-note" hidden></p>
 
             <fieldset class="lengths">
               <legend>Length</legend>

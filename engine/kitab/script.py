@@ -26,7 +26,7 @@ TAIL_SECONDS = 1.5
 # Sentence end: . ! ? or the Urdu/Arabic full stop and question mark, plus any
 # closing quotes or brackets, then whitespace. The punctuation is captured and
 # kept; only the whitespace after it becomes the split point.
-_SENTENCE_END = re.compile("([.!?۔؟][\"'”’)]*)\\s+")
+_SENTENCE_END = re.compile("([.!?۔؟।][\"'”’)]*)\\s+")
 _SPLIT = "\x00"
 
 
@@ -97,10 +97,33 @@ def word_count(text: str) -> int:
     return len(text.split())
 
 
+# How the title line and page count are said in each video language:
+# (title line with {title} and {author}, page line with {n}).
+INTRO = {
+    "en": ("{title}, by {author}.", "{n} pages."),
+    "es": ("{title}, de {author}.", "{n} páginas."),
+    "fr": ("{title}, de {author}.", "{n} pages."),
+    "pt": ("{title}, de {author}.", "{n} páginas."),
+    "de": ("{title}, von {author}.", "{n} Seiten."),
+    "ur": ("{title}، از {author}۔", "{n} صفحات۔"),
+    "fa": ("{title}، اثر {author}.", "{n} صفحه."),
+    "ar": ("{title}، تأليف {author}.", "{n} صفحة."),
+    "hi": ("{title}, लेखक {author}।", "{n} पृष्ठ।"),
+    "bn": ("{title}, লেখক {author}।", "{n} পৃষ্ঠা।"),
+}
+
+
+def by_word(language: str) -> str:
+    """The word between title and author on the title card ("by", "از")."""
+    line = INTRO.get(language, INTRO["en"])[0]
+    return line.split("{title}")[1].split("{author}")[0].strip(" ,،")
+
+
 def build_intro(book: Book) -> tuple[str, ...]:
-    lines = [f"{book.narration_title().value}, by {book.author.value}."]
+    title_line, pages_line = INTRO.get(book.video_language, INTRO["en"])
+    lines = [title_line.format(title=book.narration_title().value, author=book.author.value)]
     if book.pages.value.strip():
-        lines.append(f"{book.pages.value} pages.")
+        lines.append(pages_line.format(n=book.pages.value.strip()))
     return tuple(lines)
 
 

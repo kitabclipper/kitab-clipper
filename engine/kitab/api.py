@@ -50,14 +50,18 @@ def _book_json(book: Book) -> dict:
     edited = datetime.fromisoformat(book.edited_at).timestamp() if book.edited_at else 0
     renders = []
     for n in LENGTHS:
-        p = paths.RENDERS / book.book_id / f"{n}s" / f"{book.book_id}-{n}s.mp4"
-        if p.exists():
-            renders.append({"length": n, "path": str(p), "stale": p.stat().st_mtime < edited})
+        for language, suffix in (("en", ""), ("native", f"-{book.language}")):
+            if language == "native" and book.language == "en":
+                continue
+            p = paths.RENDERS / book.book_id / f"{n}s{suffix}" / f"{book.book_id}-{n}s{suffix}.mp4"
+            if p.exists():
+                renders.append({"length": n, "language": language, "path": str(p), "stale": p.stat().st_mtime < edited})
     from . import posting
 
     posted = posting.for_book(book.book_id)
     for r in renders:
-        r["posted"] = sorted(e["site"] for e in posted if e["length"] == r["length"])
+        r["posted"] = sorted(e["site"] for e in posted
+                             if e["length"] == r["length"] and e.get("language", "en") == r["language"])
     data["renders"] = renders
     return data
 
@@ -144,6 +148,8 @@ def _recording_args(payload: dict):
     from .book import load_book
 
     book = load_book(payload["book_id"], check_cover=False)
+    if payload.get("native"):
+        book = book.in_own_language()
     length = int(payload["length"])
     if length not in (30, 45, 60):
         raise ValueError("length must be 30, 45 or 60")
@@ -203,9 +209,11 @@ def cmd_restore_book(name: str) -> dict:
     return _book_json(load_book(restore_book(name), check_cover=False))
 
 
-def cmd_preview(book_id: str, length: int) -> dict:
+def cmd_preview(book_id: str, length: int, language: str = "en") -> dict:
     """What would be spoken, estimated without running the voice."""
     book = load_book(book_id)
+    if language == "native" and book.language != "en":
+        book = book.in_own_language()
     try:
         script = build_script(book, length)
     except NeedsTranslation as e:
@@ -297,6 +305,8 @@ def cmd_post_texts(payload: dict) -> dict:
     from . import posting
 
     book = load_book(str(payload["book_id"]), check_cover=False)
+    if payload.get("native") and book.language != "en":
+        book = book.in_own_language()
     settings = google.load_settings()
     return posting.texts(book, settings.get("post_template", ""), settings.get("post_tags", ""))
 
@@ -304,7 +314,8 @@ def cmd_post_texts(payload: dict) -> dict:
 def cmd_mark_posted(payload: dict) -> list[dict]:
     from . import posting
 
-    return posting.mark(str(payload["book_id"]), int(payload["length"]), str(payload["site"]), bool(payload["posted"]))
+    return posting.mark(str(payload["book_id"]), int(payload["length"]), str(payload["site"]), bool(payload["posted"]),
+                        "native" if payload.get("native") else "en")
 
 
 def cmd_settings_set(payload: dict) -> dict:
@@ -353,9 +364,13 @@ def cmd_voice_samples(payload: dict) -> dict:
     import hashlib
 
     lines = []
+    language = "en"
     if payload.get("book_id"):
         book = load_book(str(payload["book_id"]), check_cover=False)
-        if book.language == "en" or book.translation:
+        if payload.get("native") and book.language != "en":
+            book = book.in_own_language()
+            language = book.language
+        if book.language == "en" or book.native or book.translation:
             # About 10 seconds of reading: enough to judge, quick to make.
             for line in split_sentences(book.narration_blurb().value):
                 if len(line.split()) < 5:
@@ -366,6 +381,8 @@ def cmd_voice_samples(payload: dict) -> dict:
             if lines and len(lines[0].split()) > 28:
                 lines = [_shorten(lines[0], 26)]
     if not lines:
+        if language != "en":
+            raise ValueError("This book has no text in its own language to read yet.")
         lines = ["Every book carries a voice of its own.", "This one asks a question that has stayed with readers for a century."]
     key = hashlib.sha1(" | ".join(lines).encode("utf-8")).hexdigest()[:12]
     out_dir = paths.DATA / "voice-samples" / key
@@ -376,29 +393,37 @@ def cmd_voice_samples(payload: dict) -> dict:
     text = " ".join(lines)
     if payload.get("voice"):
         spec = str(payload["voice"])
-        known = {v["id"] for v in cmd_voices()}
+        known = {v["id"] for v in cmd_voices(language)}
         if spec not in known:
             raise ValueError(f"There is no voice named {spec!r}.")
         wav = wav_for(spec)
         if not wav.exists():
-            make_voice(spec).speak(lines, wav)
+            make_voice(spec, language).speak(lines, wav)
         return {"text": text, "id": spec, "path": str(wav)}
     return {"text": text, "samples": {v["id"]: (str(wav_for(v["id"])) if wav_for(v["id"]).exists() else None)
-                                       for v in cmd_voices()}}
+                                       for v in cmd_voices(language)}}
 
 
-def make_voice(spec: str):
-    """A built-in Kokoro voice or blend, or a plug-in ("plugin:<name>")."""
+def make_voice(spec: str, language: str = "en"):
+    """A built-in Kokoro voice or blend, or a plug-in ("plugin:<name>"),
+    speaking `language` (the video's language)."""
     from . import plugin_voice
-    from .voice import KokoroVoice
+    from .voice import KokoroVoice, kokoro_lang
 
     if spec.startswith(plugin_voice.PREFIX):
         return plugin_voice.PluginVoice(spec)
-    return KokoroVoice(spec)
+    return KokoroVoice(spec, lang=kokoro_lang(language))
 
 
-def cmd_voices() -> list[dict]:
-    from .voice import MALE_CANDIDATES, voice_label, voice_names
+def cmd_voices(language: str = "en") -> list[dict]:
+    from .voice import MALE_CANDIDATES, NATIVE_VOICES, voice_label, voice_names
+
+    if language != "en":
+        # A video in the book's own language: only voices that speak it.
+        from . import plugin_voice
+
+        own = NATIVE_VOICES.get(language, ("", {}))[1]
+        return plugin_voice.available() + [{"id": v, "label": label, "group": "native"} for v, label in own.items()]
 
     # English voices only for now; the "santa" voices are a seasonal novelty.
     plain = [v for v in voice_names() if v[:2] in ("af", "am", "bf", "bm") and "santa" not in v]
@@ -409,7 +434,8 @@ def cmd_voices() -> list[dict]:
     return plugin_voice.available() + built_in
 
 
-def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover", motion: str = "gentle", outro: str = "on") -> dict:
+def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover", motion: str = "gentle", outro: str = "on",
+               language: str = "en") -> dict:
     from .pipeline import make_video
 
     settings = google.load_settings()
@@ -419,9 +445,11 @@ def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover"
     own = voice_name == "recording"
     if not own:
         _emit({"progress": "Loading the voice"})
-    voice = None if own else make_voice(voice_name)
+    native = language == "native"
+    video_language = load_book(book_id, check_cover=False).language if native else "en"
+    voice = None if own else make_voice(voice_name, video_language)
     result = make_video(book_id, length, voice, on_progress=lambda s: _emit({"progress": s}),
-                        layout=layout, motion=motion, outro=outro_opts, recording=own)
+                        layout=layout, motion=motion, outro=outro_opts, recording=own, native=native)
     return {
         "video": str(result.video),
         "seconds": round(result.seconds, 1),
@@ -493,7 +521,7 @@ def main(argv: list[str]) -> int:
         elif cmd == "update":
             data = cmd_update(args[0], stdin_json())
         elif cmd == "preview":
-            data = cmd_preview(args[0], int(args[1]))
+            data = cmd_preview(args[0], int(args[1]), *args[2:3])
         elif cmd == "lookup":
             data = cmd_lookup(args[0])
         elif cmd == "use-google":
@@ -517,7 +545,7 @@ def main(argv: list[str]) -> int:
         elif cmd == "restore-book":
             data = cmd_restore_book(args[0])
         elif cmd == "voices":
-            data = cmd_voices()
+            data = cmd_voices(*args[:1])
         elif cmd == "post-texts":
             data = cmd_post_texts(stdin_json())
         elif cmd == "mark-posted":
@@ -525,7 +553,7 @@ def main(argv: list[str]) -> int:
         elif cmd == "voice-samples":
             data = cmd_voice_samples(stdin_json())
         elif cmd == "render":
-            data = cmd_render(args[0], int(args[1]), args[2], *args[3:6])
+            data = cmd_render(args[0], int(args[1]), args[2], *args[3:7])
         elif cmd == "pictures":
             data = cmd_pictures()
         elif cmd == "add-pictures":

@@ -99,6 +99,20 @@ class Book:
     # Where to buy it, shown in the outro. Store books have the store page;
     # a link typed in Edit details overrides it.
     store_url: str = ""
+    # Set only on the copy used to make a video in the book's own language
+    # (from its own text, no translation). Never saved.
+    native: bool = field(default=False, compare=False)
+
+    def in_own_language(self) -> "Book":
+        """The copy used for a video in the book's own language."""
+        if self.language == "en":
+            raise ValueError("This book is already in English.")
+        return replace(self, native=True)
+
+    @property
+    def video_language(self) -> str:
+        """The language the video speaks and shows."""
+        return self.language if self.native else "en"
 
     @property
     def link(self) -> str:
@@ -133,13 +147,13 @@ class Book:
         return LANGUAGES.get(self.language, self.language)
 
     def narration_title(self) -> Sourced:
-        if self.language == "en":
+        if self.language == "en" or self.native:
             return self.title
         t = self._approved_translation()
         return Sourced(t.title or self.title.value, "translated", f"from {self.language_name}")
 
     def narration_blurb(self) -> Sourced:
-        if self.language == "en":
+        if self.language == "en" or self.native:
             return self.blurb
         t = self._approved_translation()
         return Sourced(t.blurb, "translated", f"from {self.language_name}")
@@ -157,9 +171,11 @@ class Book:
             f: Sourced = getattr(self, name)
             if f.source == "google":
                 out.append(f"{name.capitalize()} came from Google Books, not the store.")
-        if self.language != "en":
+        if self.native:
+            out.append(f"Made in {self.language_name} from the book's own text, with no translation.")
+        elif self.language != "en":
             if not self.translation:
-                out.append(f"This book is in {self.language_name}. It needs an English translation before a video can be made.")
+                out.append(f"This book is in {self.language_name}. An English video needs a translation first; a video in {self.language_name} can be made from its own text.")
             elif not self.translation.approved:
                 out.append("The English translation has not been approved yet.")
             else:
@@ -194,6 +210,7 @@ def _unique_id(title: str) -> str:
 
 def save_book(book: Book) -> Book:
     data = asdict(book)
+    data.pop("native", None)
     data["history"] = list(book.history)
     data["pictures"] = list(book.pictures)
     (book.folder / "book.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")

@@ -32,7 +32,45 @@ MAX_WORDS = 3
 MAX_CHARS = 20
 HOLD_LAST = 0.6
 
-_BREAK_AFTER = re.compile(r"[,;:.!?۔؟]['\"”’)]*$")
+_BREAK_AFTER = re.compile(r"[,;:.!?۔؟।،؛]['\"”’)]*$")
+
+
+# Georgia has no Arabic or Indian letters. Captions in those scripts use a
+# font that has them: a bundled Noto font when present in vendor\fonts
+# (Nastaliq for Urdu, Naskh for Arabic and Persian), else one that ships
+# with every Windows install.
+_ARABIC = re.compile("[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
+_INDIC = re.compile("[\u0900-\u09FF]")
+BUNDLED = {
+    "ur": ("Noto Nastaliq Urdu", "NotoNastaliqUrdu-Regular.ttf"),
+    "ar": ("Noto Naskh Arabic", "NotoNaskhArabic-Regular.ttf"),
+    "fa": ("Noto Naskh Arabic", "NotoNaskhArabic-Regular.ttf"),
+}
+
+
+def fonts_dir() -> Path:
+    from . import paths
+
+    return paths.ROOT / "vendor" / "fonts"
+
+
+def font_for(text: str, language: str) -> str | None:
+    """The font for a caption, or None for the style's own (Georgia)."""
+    if _ARABIC.search(text):
+        name, file = BUNDLED.get(language, BUNDLED["ar"])
+        return name if (fonts_dir() / file).exists() else "Segoe UI"
+    if _INDIC.search(text):
+        return "Nirmala UI"
+    return None
+
+
+def _in_font(text: str, language: str) -> str:
+    font = font_for(text, language)
+    if not font:
+        return text
+    # Slanted Arabic script reads as a mistake, so those captions stay upright.
+    upright = "\\i0" if _ARABIC.search(text) else ""
+    return "{\\fn" + font + upright + "}" + text
 
 
 class CaptionMismatch(Exception):
@@ -85,6 +123,10 @@ def build_events(book: Book, narration: Narration) -> list[Event]:
 
     events: list[Event] = []
 
+    from .script import by_word
+
+    language = book.video_language
+
     # Title card: the title and author exactly as stored, shown while the
     # title line is spoken, so viewers with sound off still know the book.
     if title_words:
@@ -94,12 +136,14 @@ def build_events(book: Book, narration: Narration) -> list[Event]:
                 title_words[0].start,
                 card_end,
                 "Title",
-                f"{_safe(book.narration_title().value)}\\N{{\\rByline}}by {_safe(book.author.value)}",
+                _in_font(_safe(book.narration_title().value), language)
+                + "\\N{\\rByline}"
+                + _in_font(f"{by_word(language)} {_safe(book.author.value)}", language),
             )
         )
 
     # Honest label for translated narration, on screen the whole video.
-    if book.language != "en" and narration.words:
+    if book.language != "en" and not book.native and narration.words:
         events.append(
             Event(0, narration.words[-1].end + HOLD_LAST, "Tag", f"Translated from {_safe(book.language_name)}")
         )
@@ -112,7 +156,7 @@ def build_events(book: Book, narration: Narration) -> list[Event]:
             for j, w in enumerate(group):
                 text = _safe(w.text)
                 parts.append(f"{{\\c{GOLD}}}{text}{{\\c{WHITE}}}" if j == wi else text)
-            events.append(Event(word.start, end, "Caption", " ".join(parts)))
+            events.append(Event(word.start, end, "Caption", _in_font(" ".join(parts), language)))
     return events
 
 
@@ -139,14 +183,14 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,Georgia,74,{WHITE},{WHITE},{BLACK},{BLACK},-1,0,0,0,100,100,0,0,1,6,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},{CAPTION_TOP},1
-Style: Title,Georgia,80,{GOLD},{GOLD},{BLACK},{BLACK},-1,0,0,0,100,100,0,0,1,6,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},{CAPTION_TOP},1
-Style: Byline,Georgia,54,{WHITE},{WHITE},{BLACK},{BLACK},0,1,0,0,100,100,0,0,1,5,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},{CAPTION_TOP},1
-Style: Tag,Segoe UI,34,{WHITE},{WHITE},{BLACK},{BLACK},0,1,0,0,100,100,0,0,1,4,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},{TAG_TOP},1
-Style: OutroLabel,Segoe UI Semibold,38,{GOLD},{GOLD},{BLACK},{BLACK},0,0,0,0,100,100,9,0,1,3,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},0,1
-Style: OutroSite,Georgia,76,{WHITE},{WHITE},{BLACK},{BLACK},-1,0,0,0,100,100,0,0,1,5,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},0,1
-Style: OutroLink,Segoe UI,42,&H00E6E6E6,&H00E6E6E6,{BLACK},{BLACK},0,0,0,0,100,100,1,0,1,3,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},0,1
-Style: OutroNote,Georgia,50,{WHITE},{WHITE},{BLACK},{BLACK},0,1,0,0,100,100,0,0,1,4,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},0,1
+Style: Caption,Georgia,74,{WHITE},{WHITE},{BLACK},{BLACK},-1,0,0,0,100,100,0,0,1,6,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},{CAPTION_TOP},-1
+Style: Title,Georgia,80,{GOLD},{GOLD},{BLACK},{BLACK},-1,0,0,0,100,100,0,0,1,6,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},{CAPTION_TOP},-1
+Style: Byline,Georgia,54,{WHITE},{WHITE},{BLACK},{BLACK},0,1,0,0,100,100,0,0,1,5,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},{CAPTION_TOP},-1
+Style: Tag,Segoe UI,34,{WHITE},{WHITE},{BLACK},{BLACK},0,1,0,0,100,100,0,0,1,4,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},{TAG_TOP},-1
+Style: OutroLabel,Segoe UI Semibold,38,{GOLD},{GOLD},{BLACK},{BLACK},0,0,0,0,100,100,9,0,1,3,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},0,-1
+Style: OutroSite,Georgia,76,{WHITE},{WHITE},{BLACK},{BLACK},-1,0,0,0,100,100,0,0,1,5,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},0,-1
+Style: OutroLink,Segoe UI,42,&H00E6E6E6,&H00E6E6E6,{BLACK},{BLACK},0,0,0,0,100,100,1,0,1,3,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},0,-1
+Style: OutroNote,Georgia,50,{WHITE},{WHITE},{BLACK},{BLACK},0,1,0,0,100,100,0,0,1,4,0,8,{SAFE_LEFT},{WIDTH - SAFE_RIGHT},0,-1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

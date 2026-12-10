@@ -18,9 +18,9 @@ from .book import Book, load_book
 from .script import split_sentences
 
 SITES = ("tiktok", "youtube")
-DEFAULT_TEMPLATE = "{title} by {author}\n\n{hook}\n\nFind it at {link}\n\n{tags}"
+DEFAULT_TEMPLATE = "{title} {by} {author}\n\n{hook}\n\nFind it at {link}\n\n{tags}"
 DEFAULT_TAGS = "#books #booktok #reading #amibookstore"
-PLACEHOLDERS = ("{title}", "{author}", "{hook}", "{link}", "{tags}")
+PLACEHOLDERS = ("{title}", "{by}", "{author}", "{hook}", "{link}", "{tags}")
 
 TIKTOK_MAX = 2200       # TikTok's caption limit (kept to the older, stricter one)
 YT_TITLE_MAX = 100      # YouTube's title limit
@@ -45,8 +45,10 @@ def fill(template: str, values: dict[str, str]) -> str:
     lines = []
     for line in template.splitlines():
         used = [p for p in PLACEHOLDERS if p in line]
-        if used and not any(values.get(p.strip("{}"), "").strip() for p in used):
+        if used and not any(values.get(p.strip("{}"), "").strip() for p in used if p != "{by}"):
             continue
+        if "{by}" in line and not values.get("author", "").strip():
+            line = line.replace(" {by} {author}", "").replace("{by}", "")
         for p in PLACEHOLDERS:
             line = line.replace(p, values.get(p.strip("{}"), ""))
         lines.append(line.rstrip())
@@ -63,7 +65,10 @@ def _clip(text: str, most: int) -> str:
 def texts(book: Book, template: str = "", tags: str = "") -> dict:
     template = template.strip() or DEFAULT_TEMPLATE
     tags = " ".join(t if t.startswith("#") else "#" + t for t in (tags or DEFAULT_TAGS).split())
+    from .script import by_word
+
     values = {
+        "by": by_word(book.video_language),
         "title": book.title.value.strip(),
         "author": book.author.value.strip(),
         "hook": hook(book),
@@ -72,7 +77,7 @@ def texts(book: Book, template: str = "", tags: str = "") -> dict:
     }
     # YouTube refuses < and > in titles and descriptions.
     no_angles = lambda s: s.replace("<", "(").replace(">", ")")
-    yt_title = values["title"] + (f" by {values['author']}" if values["author"] else "")
+    yt_title = values["title"] + (f" {values['by']} {values['author']}" if values["author"] else "")
     return {
         "tiktok": {"caption": _clip(fill(template, values), TIKTOK_MAX)},
         "youtube": {
@@ -95,14 +100,16 @@ def load_log() -> list[dict]:
         return []
 
 
-def mark(book_id: str, length: int, site: str, posted: bool) -> list[dict]:
-    """Records (or removes) that this book's video of this length went to a site."""
+def mark(book_id: str, length: int, site: str, posted: bool, language: str = "en") -> list[dict]:
+    """Records (or removes) that this book's video of this length and
+    language ("en", or "native" for the book's own language) went to a site."""
     if site not in SITES:
         raise ValueError(f"site must be one of {SITES}")
     load_book(book_id, check_cover=False)  # must be a real book
-    log = [e for e in load_log() if not (e["book_id"] == book_id and e["length"] == length and e["site"] == site)]
+    same = lambda e: (e["book_id"], e["length"], e["site"], e.get("language", "en")) == (book_id, length, site, language)
+    log = [e for e in load_log() if not same(e)]
     if posted:
-        log.append({"book_id": book_id, "length": length, "site": site,
+        log.append({"book_id": book_id, "length": length, "site": site, "language": language,
                     "when": datetime.now(timezone.utc).isoformat(timespec="seconds")})
     _log_file().parent.mkdir(parents=True, exist_ok=True)
     _log_file().write_text(json.dumps(log, indent=2), encoding="utf-8")

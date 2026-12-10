@@ -41,6 +41,11 @@ def folder(book_id: str) -> Path:
     return paths.DATA / "recordings" / book_id
 
 
+def _name(book: Book, length: int) -> str:
+    """"30s" for English, "30s-ur" for a video in the book's own language."""
+    return f"{length}s" + (f"-{book.language}" if book.native else "")
+
+
 def outro_reserve(book: Book, outro: bool, note: str) -> float:
     """Seconds kept for the outro. With your own voice the outro is shown, not
     read out, so it always takes its shortest length."""
@@ -191,7 +196,7 @@ def save(book: Book, length: int, source: Path, outro: bool, note: str = "") -> 
     script = script_for(book, length, outro, note)
     out_dir = folder(book.book_id)
     out_dir.mkdir(parents=True, exist_ok=True)
-    raw = out_dir / f"{length}s-take.wav"
+    raw = out_dir / f"{_name(book, length)}-take.wav"
     # Mono, 24 kHz like the voices; a gentle high-pass removes rumble and
     # handling noise, and loudness is evened out for phone speakers.
     _ffmpeg(["-i", str(source), "-ac", "1", "-ar", str(RATE),
@@ -209,7 +214,7 @@ def save(book: Book, length: int, source: Path, outro: bool, note: str = "") -> 
     first = max(0, int((speaking[0] * FRAME - EDGE) * rate))
     last = min(len(audio), int(((speaking[-1] + 1) * FRAME + EDGE) * rate))
     audio = audio[first:last]
-    sf.write(out_dir / f"{length}s.wav", audio, rate)
+    sf.write(out_dir / f"{_name(book, length)}.wav", audio, rate)
     info = {
         "book_id": book.book_id,
         "length": length,
@@ -218,7 +223,7 @@ def save(book: Book, length: int, source: Path, outro: bool, note: str = "") -> 
         "seconds": round(len(audio) / rate, 2),
         "recorded": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    (out_dir / f"{length}s.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out_dir / f"{_name(book, length)}.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
     return status(book, length, outro, note)
 
 
@@ -227,7 +232,7 @@ def status(book: Book, length: int, outro: bool, note: str = "") -> dict:
     script = script_for(book, length, outro, note)
     room = budget(book, length, outro, note)
     base = {"script": script.spoken, "room": round(room, 1), "dropped": script.dropped}
-    info_file = folder(book.book_id) / f"{length}s.json"
+    info_file = folder(book.book_id) / f"{_name(book, length)}.json"
     if not info_file.exists():
         return {**base, "state": "none"}
     info = json.loads(info_file.read_text(encoding="utf-8"))
@@ -241,7 +246,7 @@ def status(book: Book, length: int, outro: bool, note: str = "") -> dict:
     else:
         state = "too_long"
     return {**base, "state": state, "seconds": seconds, "over": round(max(0.0, seconds - room), 1),
-            "audio": str(folder(book.book_id) / f"{length}s.wav")}
+            "audio": str(folder(book.book_id) / f"{_name(book, length)}.wav")}
 
 
 def narration(book: Book, length: int, outro: bool, note: str, out_wav: Path) -> tuple[Script, Narration, float]:
@@ -259,7 +264,7 @@ def narration(book: Book, length: int, outro: bool, note: str, out_wav: Path) ->
     if info["state"] == "too_long":
         raise ValueError(f"Your recording is {info['seconds']:.1f} s; this video has room for {info['room']:.1f} s. "
                          f"Read a little faster, or choose a longer video.")
-    audio, rate = sf.read(folder(book.book_id) / f"{length}s.wav", dtype="float32")
+    audio, rate = sf.read(folder(book.book_id) / f"{_name(book, length)}.wav", dtype="float32")
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     sf.write(out_wav, audio, rate)
     words = time_words(script.spoken, speech_mask(audio, rate))

@@ -46,7 +46,7 @@ class Voice(Protocol):
 
 
 _CLAUSE_END = re.compile(r"[,;:]['\"”’)]*$")
-_SENTENCE_END = re.compile(r"[.!?]['\"”’)]*$")
+_SENTENCE_END = re.compile(r"[.!?۔؟।]['\"”’)]*$")
 
 
 def for_voice(text: str) -> str:
@@ -130,6 +130,22 @@ def parse_blend(spec: str) -> list[tuple[str, float]]:
     return [(n, w / total) for n, w in parts]
 
 
+# Kokoro's voices for books in other languages, best first, and the language
+# code its pronunciation engine uses. Languages not listed here (Urdu,
+# Arabic, Persian, Bengali, German) have no Kokoro voice: their videos are
+# read with your own recording or a voice plug-in.
+NATIVE_VOICES = {
+    "es": ("es", {"em_alex": "Alex (Spanish)", "ef_dora": "Dora (Spanish)"}),
+    "fr": ("fr-fr", {"ff_siwis": "Siwis (French)"}),
+    "hi": ("hi", {"hm_omega": "Omega (Hindi)", "hm_psi": "Psi (Hindi)", "hf_alpha": "Alpha (Hindi)", "hf_beta": "Beta (Hindi)"}),
+    "pt": ("pt-br", {"pm_alex": "Alex (Portuguese)", "pf_dora": "Dora (Portuguese)"}),
+}
+
+
+def kokoro_lang(language: str) -> str:
+    return NATIVE_VOICES[language][0] if language in NATIVE_VOICES else "en-us"
+
+
 def voice_label(spec: str) -> str:
     if spec in MALE_CANDIDATES:
         return MALE_CANDIDATES[spec]
@@ -206,8 +222,11 @@ class KokoroVoice:
     def _say(self, sentence: str, speed: float) -> tuple[np.ndarray, int]:
         key = (sentence, speed)
         if key not in self._said:
+            # The honorific and transliteration clean-up is for English
+            # narration; other languages are read exactly as written.
+            text = for_voice(sentence) if self._lang.startswith("en") else sentence
             self._said[key] = self._kokoro.create(
-                for_voice(sentence),
+                text,
                 voice=self._voice,
                 speed=speed,
                 lang=self._lang,

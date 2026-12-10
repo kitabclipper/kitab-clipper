@@ -174,10 +174,17 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - "Post to TikTok" and "Post to YouTube" buttons on a finished video. Each opens the site's own upload page in a window inside the app (like the store window), where you sign in yourself. Kitab Clipper attaches the video and fills in the title, description and hashtags from the book (template editable in Settings). You check it and press Post yourself.
     - No passwords are stored by Kitab Clipper; the sign-in stays in that window's own browser storage.
     - Fallback if a site changes its upload page and the filling breaks: the video file is shown ready to drag in, and the title and description are copied for pasting. YouTube's official upload API (with scheduling) is a later option; TikTok's posting API needs an app review, so it is not planned.
-11. Native languages: RTL captions, Opus-MT offline
+11. **Native languages** (in progress; video in the book's own language done 2026-12-09):
+    - Done: for a book not in English, "Language of the video" on the book screen: English (from the approved translation, labelled "Translated from ...") or the book's own language, made from its own text with no translation at all, so nothing is lost or changed in translating.
+    - The intro is said the way that language says it ("دعوۃ الامیر، از ...", "432 صفحات۔"; Spanish "de ...", "páginas"), and the title card uses the same word. Urdu, Hindi and Arabic full stops end sentences.
+    - Voices: Kokoro reads Spanish, French, Hindi and Portuguese offline (Alex, Dora, Siwis, Omega and others). Urdu, Arabic, Persian, Bengali and German have no Kokoro voice, so those videos are read with your own recording (teleprompter or a file) or a voice plug-in. The English clean-up (honorifics read out in English, accent marks dropped) is only applied to English.
+    - Captions: Arabic-script captions use a font that has the letters (bundled Noto when present in `vendor\fonts`, else Segoe UI), stay upright, and lay out right to left, including the gold word being spoken (every caption style detects its own direction; with a fixed left-to-right setting the highlight split an Urdu line into backwards pieces). Hindi and Bengali use Nirmala UI. English captions are unchanged.
+    - Each language keeps its own video (`30s-ur`), recording, voice choice, posting words and Posted ticks.
+    - Still to do, each needing a download: Noto Nastaliq Urdu and Noto Naskh Arabic fonts (about 1 MB together, OFL licence) for proper Nastaliq captions; Opus-MT offline translation (see Open items).
 12. Portable packaging (x64 + ARM64) + update from file
 
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo (currently a "KC" placeholder)
 - ARM64 FFmpeg and Python builds to source before milestone 12
+- Opus-MT offline translation: ONNX versions (about 110 MB per language without the faster decoder) run on the ONNX Runtime the voice already uses, plus the small `tokenizers` package. Ready-made ONNX exists for Arabic, Hindi, Spanish, French, German and a multilingual model; Urdu to English exists only as a PyTorch model (306 MB, needs PyTorch to convert once) or through the multilingual model.

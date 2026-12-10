@@ -259,7 +259,15 @@ def render_stock_video(
         )
         current = "withcover"
         audio += 1
-    parts.append(f"[{current}]subtitles={captions_ass.name},format=yuv420p[v]")
+    # Bundled caption fonts (Noto Nastaliq and Naskh), when present, given as
+    # a path relative to the working folder so no drive colon needs escaping.
+    fonts = paths.ROOT / "vendor" / "fonts"
+    fontsdir = ""
+    if fonts.is_dir():
+        import os
+
+        fontsdir = ":fontsdir=" + os.path.relpath(fonts, captions_ass.parent).replace(os.sep, "/")
+    parts.append(f"[{current}]subtitles={captions_ass.name}{fontsdir},format=yuv420p[v]")
 
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     _run(

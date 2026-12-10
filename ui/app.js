@@ -20,6 +20,7 @@ const state = {
 const RTL = new Set(["ur", "ar", "fa"]);
 
 const VOICE_GROUPS = {
+  native: "Voices for this language",
   plugin: "Added voices",
   blend: "Blends, male",
   af: "American, female",
@@ -142,6 +143,8 @@ function selectBook(id) {
   const book = state.books.find((b) => b.book_id === id);
   if (!book) return;
   state.selected = book;
+  showLanguageChoice(book);
+  if (state.voicesLanguage !== undefined && state.voicesLanguage !== spokenLanguage()) loadVoices();
   updateOutroNote();
   updateOwnVoice();
   stopSample();
@@ -194,15 +197,15 @@ async function refreshPreview() {
   const box = $("spoken-preview");
   box.replaceChildren(el("p", { className: "muted", textContent: "Working out what fits…" }));
   try {
-    const data = await engine(["preview", book.book_id, String(selectedLength())]);
+    const data = await engine(["preview", book.book_id, String(selectedLength()), videoLanguage()]);
     if (token !== previewToken) return;
-    setBlocked(Boolean(data.blocked));
+    setBlocked(Boolean(data.blocked));  // only English from a translation can be blocked
     if (data.blocked) {
       box.replaceChildren(el("p", { className: "muted", textContent: "Nothing to read yet. Approve the English translation above and the script appears here." }));
       return;
     }
-    const parts = [el("p", { className: "intro", textContent: data.intro.join(" ") })];
-    if (data.kept.length) parts.push(el("p", { textContent: data.kept.join(" ") }));
+    const parts = [el("p", { className: "intro", textContent: data.intro.join(" "), dir: "auto" })];
+    if (data.kept.length) parts.push(el("p", { textContent: data.kept.join(" "), dir: "auto" }));
     const leftOut = data.all.slice(data.kept.length);
     if (!data.kept.length) {
       parts.push(el("p", { className: "cut", textContent: `The first sentence is too long for ${selectedLength()} seconds. Try a longer video.` }));
@@ -218,12 +221,68 @@ async function refreshPreview() {
   }
 }
 
+// ---------- Language of the video (milestone 11) ----------
+
+// "en" (English; translated for a book in another language) or "native"
+// (the book's own language, from its own text).
+function videoLanguage() {
+  const book = state.selected;
+  if (!book || book.language === "en") return "en";
+  return document.querySelector('input[name="video-language"]:checked')?.value === "native" ? "native" : "en";
+}
+const nativeFlag = () => videoLanguage() === "native";
+const spokenLanguage = () => (nativeFlag() ? state.selected.language : "en");
+
+function showLanguageChoice(book) {
+  const other = book.language !== "en";
+  $("language-choice").hidden = !other;
+  if (!other) {
+    $("language-note").hidden = true;
+    return;
+  }
+  $("native-label").textContent = `${book.language_name}, its own words`;
+  const saved = localStorage.getItem(`kc-lang-${book.book_id}`) ?? "en";
+  for (const r of document.querySelectorAll('input[name="video-language"]')) r.checked = r.value === saved;
+  updateVideoLanguageNote();
+}
+
+function updateVideoLanguageNote() {
+  const book = state.selected;
+  const note = $("language-note");
+  if (!book || book.language === "en") {
+    note.hidden = true;
+    return;
+  }
+  note.hidden = false;
+  const hasVoice = (state.voices ?? []).some((v) => v.group === "native");
+  note.textContent = nativeFlag()
+    ? `Made from the book's own ${book.language_name} text, with ${book.language_name} captions and no translation.` +
+      (hasVoice ? "" : ` There is no built-in ${book.language_name} voice, so it is read with your own recording.`)
+    : `Read in English from the approved translation, and labelled "Translated from ${book.language_name}".`;
+}
+
+for (const radio of document.querySelectorAll('input[name="video-language"]')) {
+  radio.addEventListener("change", async () => {
+    const book = state.selected;
+    if (!book) return;
+    localStorage.setItem(`kc-lang-${book.book_id}`, radio.value);
+    stopSample();
+    await loadVoices();
+    refreshPreview();
+    showExistingRender();
+  });
+}
+
 // ---------- Voices ----------
+
+const voiceKey = () => (spokenLanguage() === "en" ? "kc-voice" : `kc-voice-${spokenLanguage()}`);
 
 async function loadVoices() {
   const select = $("voice-select");
+  const language = spokenLanguage();
   try {
-    state.voices = await engine(["voices"]);
+    state.voices = await engine(["voices", language]);
+    state.voicesLanguage = language;
   } catch (err) {
     select.replaceChildren(el("option", { textContent: "Voices unavailable" }));
     $("render-progress").textContent = `The voice could not be loaded: ${err}`;
@@ -240,13 +299,18 @@ async function loadVoices() {
     for (const v of voices) og.append(el("option", { value: v.id, textContent: v.label }));
     select.append(og);
   }
-  select.value = localStorage.getItem("kc-voice") ?? DEFAULT_VOICE;
-  if (!select.value) select.value = DEFAULT_VOICE;
+  // English starts on the default voice; another language on its first
+  // voice, or your own recording when there is no voice for it.
+  const fallback = language === "en" ? DEFAULT_VOICE : state.voices[0]?.id ?? "recording";
+  select.value = localStorage.getItem(voiceKey()) ?? fallback;
+  if (!select.value) select.value = fallback;
   select.disabled = false;
+  updateVideoLanguageNote();
   updateOwnVoice();
+  $("voice-play").hidden = usingOwnVoice();
 }
 
-$("voice-select").addEventListener("change", (e) => localStorage.setItem("kc-voice", e.target.value));
+$("voice-select").addEventListener("change", (e) => localStorage.setItem(voiceKey(), e.target.value));
 
 // ---------- Hear the voices (a sample of any voice before choosing it) ----------
 
@@ -254,8 +318,9 @@ $("voice-select").addEventListener("change", (e) => localStorage.setItem("kc-voi
 const sample = { player: new Audio(), playing: null, button: null, token: 0, paths: {}, bookKey: null };
 
 function sampleBookKey() {
-  return state.selected?.book_id ?? "";
+  return `${state.selected?.book_id ?? ""}:${videoLanguage()}`;
 }
+const samplePayload = (extra = {}) => JSON.stringify({ book_id: state.selected?.book_id ?? "", native: nativeFlag(), ...extra });
 
 function resetSampleButton() {
   if (sample.button) {
@@ -296,7 +361,7 @@ async function playSample(id, button, note) {
     button.setAttribute("aria-busy", "true");
     note.textContent = `Making a sample of ${voiceLabel(id)}. This takes a few seconds the first time.`;
     try {
-      ({ path } = await engine(["voice-samples"], JSON.stringify({ book_id: sampleBookKey(), voice: id })));
+      ({ path } = await engine(["voice-samples"], samplePayload({ voice: id })));
       sample.paths[id] = path;
     } catch (err) {
       if (token !== sample.token) return;
@@ -344,7 +409,7 @@ $("compare-voices").addEventListener("click", async () => {
   let data;
   try {
     // Lists which samples already exist; nothing is recorded until Play.
-    data = await engine(["voice-samples"], JSON.stringify({ book_id: sampleBookKey() }));
+    data = await engine(["voice-samples"], samplePayload());
   } catch (err) {
     progress.textContent = `The voices could not be loaded: ${err}`;
     progress.classList.add("is-error");
@@ -437,7 +502,7 @@ async function updateOwnVoice() {
   $("own-voice-status").textContent = "Checking your recording…";
   try {
     const s = await engine(["recording-status"], JSON.stringify({
-      book_id: state.selected.book_id, length: selectedLength(), outro: outroSetting(),
+      book_id: state.selected.book_id, length: selectedLength(), outro: outroSetting(), native: nativeFlag(),
     }));
     if (token !== ownVoiceToken) return; // the book or length changed meanwhile
     ownVoice = s;
@@ -463,7 +528,7 @@ for (const radio of document.querySelectorAll('input[name="length"]')) radio.add
 async function saveTake(payload, busyTarget) {
   busyTarget.textContent = "Saving your recording…";
   const s = await engine(["save-recording"], JSON.stringify({
-    book_id: state.selected.book_id, length: selectedLength(), outro: outroSetting(), ...payload,
+    book_id: state.selected.book_id, length: selectedLength(), outro: outroSetting(), native: nativeFlag(), ...payload,
   }));
   await updateOwnVoice();
   return s;
@@ -549,7 +614,8 @@ async function openPrompter() {
   if (!ownVoice?.script) await updateOwnVoice();
   if (!ownVoice?.script) return;
   const text = $("prompter-text");
-  text.replaceChildren(...ownVoice.script.map((line) => el("p", { textContent: line })));
+  // dir="auto" lays out Urdu and Arabic lines right to left.
+  text.replaceChildren(...ownVoice.script.map((line) => el("p", { textContent: line, dir: "auto" })));
   text.scrollTop = 0;
   $("prompter-hint").textContent =
     `Read at a calm, natural pace. The words scroll on their own; use Slower or Faster, or scroll yourself. You have ${secs(ownVoice.room)}.` +
@@ -730,7 +796,7 @@ for (const radio of document.querySelectorAll('input[name="length"]')) {
 
 function showExistingRender() {
   const book = state.selected;
-  const existing = book?.renders?.find((r) => r.length === selectedLength());
+  const existing = book?.renders?.find((r) => r.length === selectedLength() && (r.language ?? "en") === videoLanguage());
   if (existing) {
     const warnings = existing.stale ? ["Made before your last edit. Make it again to use the new details."] : [];
     showResult({ video: existing.path, warnings, seconds: null }, "Made earlier.");
@@ -762,6 +828,7 @@ $("render-btn").addEventListener("click", async () => {
   state.rendering = true;
   $("render-btn").disabled = true;
   updateRenderLabel();
+  const language = videoLanguage();
   const progress = $("render-progress");
   progress.classList.remove("is-error");
   progress.textContent = "Starting…";
@@ -769,7 +836,7 @@ $("render-btn").addEventListener("click", async () => {
   try {
     const motion = document.querySelector('input[name="motion"]:checked').value;
     const outro = $("outro-check").checked ? "on" : "off";
-    const result = await engine(["render", book.book_id, String(selectedLength()), $("voice-select").value, selectedLayout(), motion, outro]);
+    const result = await engine(["render", book.book_id, String(selectedLength()), $("voice-select").value, selectedLayout(), motion, outro, language]);
     // Refresh first so the library knows about the new video, then show it;
     // selecting the book again resets the status line, so set "Done" last.
     await loadLibrary(book.book_id);
@@ -805,11 +872,12 @@ let postBookId = null;
 async function loadPostTexts(force = false) {
   const book = state.selected;
   if (!book) return;
-  if (!force && postBookId === book.book_id) return;
-  postBookId = book.book_id;
+  const key = `${book.book_id}:${videoLanguage()}`;
+  if (!force && postBookId === key) return;
+  postBookId = key;
   for (const site of ["tiktok", "youtube"]) postStatus(site).textContent = "";
   try {
-    const texts = await engine(["post-texts"], JSON.stringify({ book_id: book.book_id }));
+    const texts = await engine(["post-texts"], JSON.stringify({ book_id: book.book_id, native: nativeFlag() }));
     if (state.selected?.book_id !== book.book_id) return;
     for (const site of ["tiktok", "youtube"]) for (const f of postFields(site)) f.value = texts[site][f.dataset.field] ?? "";
   } catch (err) {
@@ -819,7 +887,7 @@ async function loadPostTexts(force = false) {
 }
 
 function showPosted() {
-  const render = state.selected?.renders?.find((r) => r.length === selectedLength());
+  const render = state.selected?.renders?.find((r) => r.length === selectedLength() && (r.language ?? "en") === videoLanguage());
   for (const box of document.querySelectorAll(".posted-check input")) {
     box.checked = Boolean(render?.posted?.includes(box.dataset.site));
   }
@@ -877,9 +945,11 @@ for (const box of document.querySelectorAll(".posted-check input")) {
     if (!book) return;
     try {
       const posted = await engine(["mark-posted"], JSON.stringify({
-        book_id: book.book_id, length: selectedLength(), site: box.dataset.site, posted: box.checked,
+        book_id: book.book_id, length: selectedLength(), site: box.dataset.site, posted: box.checked, native: nativeFlag(),
       }));
-      for (const r of book.renders ?? []) r.posted = posted.filter((e) => e.length === r.length).map((e) => e.site);
+      for (const r of book.renders ?? []) {
+        r.posted = posted.filter((e) => e.length === r.length && (e.language ?? "en") === (r.language ?? "en")).map((e) => e.site);
+      }
       const badge = document.querySelector(`.book-item[data-id="${CSS.escape(book.book_id)}"] .posted`);
       if (badge) badge.textContent = postedLine(book);
     } catch (err) {

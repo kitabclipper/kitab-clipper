@@ -89,6 +89,7 @@ def make_video(
     motion: str = "gentle",
     outro: dict | None = None,  # {"note": text for every outro, "speak_note": bool}; None for no outro
     recording: bool = False,  # narrate with the person's own recording instead of `voice`
+    native: bool = False,  # in the book's own language, from its own text (no translation)
 ) -> Result:
     from . import outro as outro_mod
     from .render import MOTION
@@ -99,7 +100,10 @@ def make_video(
         raise ValueError(f"motion must be one of {tuple(MOTION)}")
     # load_book refuses a cover whose fingerprint changed since it was added.
     book = load_book(book_id)
-    work = paths.RENDERS / book_id / f"{length_seconds}s"
+    if native:
+        book = book.in_own_language()
+    suffix = f"-{book.language}" if native else ""
+    work = paths.RENDERS / book_id / f"{length_seconds}s{suffix}"
     note = (outro or {}).get("note", "").strip()
     if outro is not None and not book.link and not note:
         outro = None  # nothing to show: no store link and no outro text
@@ -158,7 +162,7 @@ def make_video(
         sound = _join_audio(narration.wav, outro_audio.wav if outro_audio else None, main_len + 0.15, work / "soundtrack.wav")
     ass = write_ass(events, work / "captions.ass")
 
-    out_file = work / f"{book_id}-{length_seconds}s.mp4"
+    out_file = work / f"{book_id}-{length_seconds}s{suffix}.mp4"
     pictures = []
     segments = plan(narration.words, len(script.intro), main_len, layout)
     if outro is not None:
