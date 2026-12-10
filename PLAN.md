@@ -183,14 +183,14 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - Captions: Arabic-script captions use a font that has the letters (bundled Noto when present in `vendor\fonts`, else Segoe UI), stay upright, and lay out right to left, including the gold word being spoken (every caption style detects its own direction; with a fixed left-to-right setting the highlight split an Urdu line into backwards pieces). Hindi and Bengali use Nirmala UI. English captions are unchanged.
     - Each language keeps its own video (`30s-ur`), recording, voice choice, posting words and Posted ticks.
     - Not doing (English only): the Noto Urdu and Arabic fonts, and Opus-MT offline translation. No downloads made.
-12. **Installer** (replaces portable packaging; built 2026-12-09, version 1.0.3):
-    - One file, "Kitab Clipper Setup 1.0.3.exe" (448 MB), with everything inside: the app, the engine, its own Python 3.12 with only the packages it needs, FFmpeg, the CLIP and Kokoro models and the stock picture pack. Nothing is downloaded while installing, so it works offline.
+12. **Installer** (replaces portable packaging; built 2026-12-09, version 1.0.4):
+    - One file, "Kitab Clipper Setup 1.0.4.exe" (448 MB), with everything inside: the app, the engine, its own Python 3.12 with only the packages it needs, FFmpeg, the CLIP and Kokoro models and the stock picture pack. Nothing is downloaded while installing, so it works offline.
     - Installs for the current Windows user in `%LOCALAPPDATA%\Programs\Kitab Clipper` (folder can be changed), with no administrator rights. Start menu shortcut, optional desktop shortcut, and an entry in Windows Settings, Installed apps, for removing it.
     - Updating: run a newer Setup over it. The program folders are replaced whole (no old files left behind); `data\` (books, videos, recordings, settings, keys) is never touched. Setup refuses, and changes nothing, while Kitab Clipper is open or anything is using its folders (it moves the old folders aside all at once before deleting, so it can never stop halfway).
     - Removing keeps `data\` unless "Also delete my books, videos and recordings" is ticked. Only the shortcuts Setup itself made are removed, never another shortcut with the same name.
     - The app's Python ignores any other Python on the PC (its settings and packages), so another install can't break it.
-    - For several laptops: `"Kitab Clipper Setup 1.0.3.exe" --quiet [--dir <folder>] [--no-desktop] [--log <file>]`, and `"Uninstall Kitab Clipper.exe" --uninstall --quiet [--delete-data]`.
-    - Built with `tools\build_installer.py` after the release build. Uploaded to the private GitHub repo's Releases.
+    - For several laptops: `"Kitab Clipper Setup 1.0.4.exe" --quiet [--dir <folder>] [--no-desktop] [--log <file>]`, and `"Uninstall Kitab Clipper.exe" --uninstall --quiet [--delete-data]`.
+    - Built with `tools\build_installer.py` after the release build. Uploaded to the public GitHub repo's Releases.
     - Tested: install, render a video with the installed copy, update over it, refuse while open, remove keeping data, remove deleting data.
     - Not yet: an ARM64 version (needs ARM64 Python and FFmpeg builds), and code signing (Windows SmartScreen shows "unknown publisher" the first time).
     - Updater (1.0.2): the app looks for a newer release on GitHub when it opens (can be turned off in Settings) and shows a bar; Settings has "Check for updates". "Download and install" fetches the new Setup into `data\updates`, and keeps it only if it came from this repository's own release address, matches GitHub's SHA-256 checksum exactly, and is a Kitab Clipper Setup file; otherwise it is deleted and nothing runs. Then the app closes and Setup opens to finish, keeping `data\`. A copy run from the project folder only reports new versions. Needs the repository to be public (made public 2026-12-09).
@@ -205,5 +205,5 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
-- Real app logo (currently a "KC" placeholder)
+- Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)
 - ARM64 FFmpeg and Python builds to source for an ARM64 installer
