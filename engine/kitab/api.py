@@ -123,6 +123,7 @@ def cmd_add(payload: dict) -> dict:
         origin=origin,
         # The store's other pictures the person kept, in the store's order.
         pictures=[(Path(p["path"]), str(p.get("url", ""))) for p in payload.get("pictures") or []],
+        price=str(payload.get("price", "")),
     )
     return _book_json(book)
 

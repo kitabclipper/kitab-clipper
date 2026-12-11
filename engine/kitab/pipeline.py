@@ -108,7 +108,7 @@ def make_video(
     suffix = f"-{book.language}" if native else ""
     work = paths.RENDERS / book_id / f"{length_seconds}s{suffix}"
     note = (outro or {}).get("note", "").strip()
-    if outro is not None and not book.link and not note:
+    if outro is not None and not book.link and not note and not book.price:
         outro = None  # nothing to show: no store link and no outro text
 
     # The outro is recorded first, so its seconds can be kept out of the
@@ -121,7 +121,7 @@ def make_video(
         outro_len = outro_mod.MIN_SECONDS if outro is not None else 0.0
     elif outro is not None:
         on_progress("Recording the outro")
-        lines = outro_mod.spoken_lines(book.link, note, bool(outro.get("speak_note")))
+        lines = outro_mod.spoken_lines(book.link, note, bool(outro.get("speak_note")), book.price)
         if lines:
             outro_audio = voice.speak(lines, work / "outro.wav")
         spoken = outro_audio.duration if outro_audio else 0.0
@@ -161,7 +161,7 @@ def make_video(
     else:
         main_len = narration.duration + outro_mod.GAP_BEFORE
         video_len = min(main_len + outro_len, float(length_seconds))
-        events += outro_mod.events(main_len, video_len, book.link, note)
+        events += outro_mod.events(main_len, video_len, book.link, note, book.price)
         sound = _join_audio(narration.wav, outro_audio.wav if outro_audio else None, main_len + 0.15, work / "soundtrack.wav")
     ass = write_ass(events, work / "captions.ass")
 
@@ -208,6 +208,26 @@ def make_video(
             n += 1
         if pictures:
             (work / "credits.txt").write_text(stock.credits(pictures), encoding="utf-8")
+    # Every video shows the back cover as well as the front. The back is the
+    # book's first own picture (the store lists the front, then the back).
+    # The picture looks above usually give it a slot already; otherwise the
+    # longest shot of the book is split to show it.
+    back = book.picture_paths(verify=True)[:1]
+    back_warning = ""
+    if not back:
+        back_warning = "This book has no back cover picture, so only the front is shown. Add it in Edit details."
+    elif not any(whole):
+        from .scenes import with_back_cover
+
+        before = len(segments)
+        segments, at = with_back_cover(segments)
+        if at is None:
+            back_warning = "The video is too short to show the back cover as well."
+        else:
+            k = at - 1  # the shot that was split: its pieces sit at k, at and (maybe) at + 1
+            again = [frames[k]] * (len(segments) - before - 1)
+            frames = frames[:k] + [frames[k], back[0]] + again + frames[k + 1:]
+            whole = whole[:k] + [whole[k], segments[at].kind == "back"] + [whole[k]] * len(again) + whole[k + 1:]
     on_progress("Rendering the video")
     shelf = None
     if opening:
@@ -257,6 +277,8 @@ def make_video(
         warnings.append(outro_warning)
     if library_warning:
         warnings.append(library_warning)
+    if back_warning:
+        warnings.append(back_warning)
     if speed > 1.0 and recording:
         warnings.append(f"Your recording was played {round((speed - 1) * 100)}% faster to fit {length_seconds}s.")
     elif speed > 1.0:

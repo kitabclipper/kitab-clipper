@@ -1,6 +1,6 @@
 """The outro: the last few seconds of every video.
 
-Shows the cover, "Get it at" and the book's store link as it was given to
+Shows the cover, "Get it for $7.00 at" (the price when the book has one) and the book's store link as it was given to
 Kitab Clipper, plus an optional line of the person's own from Settings. The
 voice says "Available at amibookstore dot u s": the site, not the whole
 link, which would be a mouthful nobody can type from memory anyway.
@@ -64,11 +64,27 @@ def spoken_site(url: str) -> str:
     return " dot ".join(words)
 
 
-def spoken_lines(link: str, note: str, speak_note: bool) -> list[str]:
+def spoken_price(price: str) -> str:
+    """"$7.00" -> "7 dollars", "$12.50" -> "12 dollars and 50 cents", "$1.00" -> "1 dollar"."""
+    if not price:
+        return ""
+    dollars, _, cents = price.lstrip("$").partition(".")
+    words = f"{int(dollars)} dollar{'' if int(dollars) == 1 else 's'}"
+    if cents and int(cents):
+        words += f" and {int(cents)} cent{'' if int(cents) == 1 else 's'}"
+    return words
+
+
+def spoken_lines(link: str, note: str, speak_note: bool, price: str = "") -> list[str]:
     lines = []
     site = spoken_site(link) if link else ""
-    if site:
+    said_price = spoken_price(price)
+    if site and said_price:
+        lines.append(f"Available for {said_price} at {site}.")
+    elif site:
         lines.append(f"Available at {site}.")
+    elif said_price:
+        lines.append(f"Available for {said_price}.")
     if note.strip() and speak_note:
         lines.append(note.strip())
     return lines
@@ -129,11 +145,11 @@ def _enter(x: int, y: int, delay: float) -> str:
             f"\\fade(255,0,0,{ms},{ms + FADE_MS},999999,999999)")
 
 
-def events(start: float, end: float, link: str, note: str) -> list:
+def events(start: float, end: float, link: str, note: str, price: str = "") -> list:
     """Caption events drawing the outro's words, positioned on the screen."""
     from .captions import Event
 
-    if not link and not note.strip():
+    if not link and not note.strip() and not price:
         return []
     cx = WIDTH // 2
     out = []
@@ -151,7 +167,7 @@ def events(start: float, end: float, link: str, note: str) -> list:
     y = LABEL_Y
     if link:
         site, rest = split_link(link)
-        add("OutroLabel", y, "GET IT AT")
+        add("OutroLabel", y, f"GET IT FOR {price} AT" if price else "GET IT AT")
         # Long site names get a smaller size so they stay on one line.
         size = min(SITE_SIZE, int(SITE_SIZE * 17 / max(17, len(site))))
         add("OutroSite", SITE_Y, _ass(site), f"\\fs{size}")
@@ -166,6 +182,9 @@ def events(start: float, end: float, link: str, note: str) -> list:
                 add("OutroLink", y, _ass(line), size)
                 y += step_y
         y += 34
+    elif price:
+        add("OutroLabel", y, f"GET IT FOR {price}")
+        y += 60
     if note.strip():
         add("OutroNote", y, _ass(note.strip()), "\\q0")
     return out

@@ -200,12 +200,21 @@ class Scene:
     run back to z = depth. The camera is in front (negative z)."""
 
     def __init__(self, cover: Path, seed: int, background: Path | None, seconds: float,
-                 motion: str = "gentle", options: Options | None = None, pages: str = "", title: str = ""):
+                 motion: str = "gentle", options: Options | None = None, pages: str = "", title: str = "",
+                 back: bool = False):
         self.options = options or Options()
         self.seconds = max(0.1, seconds)
         self.seed = seed
+        # The back cover: the book seen from behind, so its pages are on the
+        # left. The whole scene is drawn mirror-image (with the picture
+        # mirrored too) and each finished frame flipped back, so the picture's
+        # own pixels come out exactly as they are.
+        self.back = back
+        self.focus_x = FOCUS_X + ((W - SAFE_RIGHT) - SAFE_LEFT) if back else FOCUS_X
         with Image.open(cover) as im:
             self.face = ImageOps.exif_transpose(im).convert("RGB")
+        if back:
+            self.face = ImageOps.mirror(self.face)
         aspect = self.face.width / self.face.height
         self.bh, self.bw = 1.0, aspect
         self.depth = self.bw * depth_ratio(self.options.thickness, pages, title)
@@ -243,7 +252,7 @@ class Scene:
         r = self.radius * (1 - self.move["dolly"] * e)
         tx, ty, tz = self.target
         pos = (tx + r * math.sin(angle), self.height, tz - r * math.cos(angle))
-        return Camera(pos, self.target, self.f, FOCUS_X, self.py)
+        return Camera(pos, self.target, self.f, self.focus_x, self.py)
 
     def _front(self):
         b, h = self.bw / 2, self.bh
@@ -257,6 +266,8 @@ class Scene:
         """The box round the cover on screen at `t` seconds (x, y, w, h)."""
         q = self.cover_quad(t)
         xs, ys = [p[0] for p in q], [p[1] for p in q]
+        if self.back:  # the frame is flipped back, and the box with it
+            xs = [W - x for x in xs]
         return (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
 
     # --- the room, made once ---
@@ -567,7 +578,8 @@ class Scene:
         band = self._light_band(t)
         if band is not None:
             self._warp(img, band, quad)
-        return img.convert("RGB")
+        img = img.convert("RGB")
+        return ImageOps.mirror(img) if self.back else img
 
     def prepare(self) -> "Scene":
         self.table_rgba = self.table_tex.convert("RGBA")
@@ -579,8 +591,8 @@ class Scene:
 
 
 def make_scene(cover: Path, seed: int, background: Path | None, seconds: float, motion: str = "gentle",
-               options: Options | None = None, pages: str = "", title: str = "") -> Scene:
-    return Scene(cover, seed, background, seconds, motion, options, pages, title).prepare()
+               options: Options | None = None, pages: str = "", title: str = "", back: bool = False) -> Scene:
+    return Scene(cover, seed, background, seconds, motion, options, pages, title, back).prepare()
 
 
 def make_clip(scene: Scene, out: Path, workers: int | None = None) -> Path:

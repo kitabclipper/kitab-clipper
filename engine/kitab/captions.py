@@ -169,7 +169,7 @@ def check_matches_script(book: Book, spoken: list[str], narration: Narration) ->
 
     norm = lambda s: re.sub(r"\W+", "", s.lower())
     title_line = norm(spoken[0])
-    if norm(book.narration_title().value) not in title_line or norm(book.author.value) not in title_line:
+    if norm(book.spoken_title()) not in title_line or norm(book.author.value) not in title_line:
         raise CaptionMismatch("title card does not match the spoken title line")
 
 

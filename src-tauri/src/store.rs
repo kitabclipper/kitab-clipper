@@ -100,6 +100,9 @@ const READ_SCRIPT: &str = r##"
       images,
       language: names(product.inLanguage) || field("Language"),
       isbn: String(product.isbn ?? "") || field("ISBN"),
+      // The price the page shows (Shopify's og:price tag, else the product's offer).
+      price: document.querySelector('meta[property="og:price:amount"]')?.content
+        ?? String([].concat(product.offers ?? [])[0]?.price ?? ""),
     });
   } catch (e) {
     send({ error: "Could not read this page: " + e });

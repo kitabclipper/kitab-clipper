@@ -99,6 +99,9 @@ class Book:
     # Where to buy it, shown in the outro. Store books have the store page;
     # a link typed in Edit details overrides it.
     store_url: str = ""
+    # The price said in the outro, as "$7.00": read from the store page when
+    # the book is added there, or typed in Edit details. Empty means none.
+    price: str = ""
     # Set only on the copy used to make a video in the book's own language
     # (from its own text, no translation). Never saved.
     native: bool = field(default=False, compare=False)
@@ -152,6 +155,15 @@ class Book:
         t = self._approved_translation()
         return Sourced(t.title or self.title.value, "translated", f"from {self.language_name}")
 
+    def spoken_title(self) -> str:
+        """The title as the voice reads it: anything in parentheses left out
+        ("Islam and Human Rights (Hardcover)" is read "Islam and Human Rights").
+        The title itself, and the title card on screen, stay as stored."""
+        full = self.narration_title().value
+        said = re.sub(r"\s*[(（][^()（）]*[)）]", "", full)
+        said = re.sub(r"\s{2,}", " ", said).strip(" ,:;-")
+        return said or full
+
     def narration_blurb(self) -> Sourced:
         if self.language == "en" or self.native:
             return self.blurb
@@ -185,6 +197,17 @@ class Book:
 
 class CoverChanged(Exception):
     """The cover on disk no longer matches the fingerprint taken when it was added."""
+
+
+def normalize_price(text: str) -> str:
+    """ "7", "7.0", "$7.00", "USD 7" -> "$7.00"; "" -> "". Anything else is refused."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    number = re.sub(r"(?i)^(usd|us\$|\$)\s*|\s*(usd|dollars?)$", "", raw).replace(",", "").strip()
+    if not re.fullmatch(r"\d{1,5}(\.\d{1,2})?", number):
+        raise ValueError("The price must be a number of dollars, like 7 or 12.50.")
+    return f"${float(number):.2f}"
 
 
 def _sha256(path: Path) -> str:
@@ -234,6 +257,7 @@ def add_book(
     language: str = "en",
     origin: dict | None = None,
     pictures: list[tuple[Path, str]] | None = None,
+    price: str = "",
 ) -> Book:
     """Copy the cover (and any other pictures of the book, with where each
     came from) into the library byte for byte and write book.json."""
@@ -268,6 +292,7 @@ def add_book(
         cover_sha256=digest,
         history=({"at": _now(), "change": "added", **(origin or {})},),
         pictures=tuple(own),
+        price=normalize_price(price),
     )
     return save_book(book)
 
@@ -326,6 +351,12 @@ def update_book(
         if url != book.link:  # the form shows the store page's link; unchanged is no edit
             updates["store_url"] = url
             history.append({"at": at, "change": "edited", "field": "store link", "old": book.store_url, "new": url})
+
+    if "price" in changes:
+        price = normalize_price(changes["price"])
+        if price != book.price:
+            updates["price"] = price
+            history.append({"at": at, "change": "edited", "field": "price", "old": book.price, "new": price})
 
     if pictures is not None:
         kept = _set_pictures(book, pictures)

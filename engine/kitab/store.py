@@ -192,6 +192,14 @@ def prepare(capture: dict) -> dict:
         # The narration voice is English and cannot read other scripts.
         notes.append("The store gives the author in its original script. Rewrite it in English letters so the voice can say it.")
     pages = str(capture.get("pages", "")).strip()
+    try:
+        from .book import normalize_price
+
+        price = normalize_price(str(capture.get("price", "")))
+    except ValueError:
+        price = ""
+    if not price:
+        notes.append("The store page shows no price, so the outro will not say one. Type it under Price to add it.")
     isbn = str(capture.get("isbn", "")).strip()
 
     twin = already_added(page_url, isbn)
@@ -212,6 +220,7 @@ def prepare(capture: dict) -> dict:
         "language_found": bool(code),
         "store_language": language_name,
         "isbn": isbn,
+        "price": price,
         "cover": pictures[0]["path"],
         "pictures": pictures,
         "notes": notes,

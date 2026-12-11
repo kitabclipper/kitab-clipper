@@ -388,14 +388,17 @@ def render_stock_video(
         elif seg.kind == "cover":
             i = add_input(cover, seconds)
             chain = _kb_page(i, k, cover, seconds, move, add_library(seg.start, seconds))
-        elif seg.kind == "table":
+        elif seg.kind in ("table", "tableback"):
             from . import tabletop
 
+            # "tableback": the same book on the table, seen from behind (its back cover).
             shelves = shelves or {"seed": 0, "background": None}
             options = tabletop.Options.parse(shelves.get("options"))
-            shot = tabletop.make_scene(cover, shelves["seed"], shelves.get("background"), seconds, motion,
-                                       options, shelves.get("pages", ""), shelves.get("title", ""))
-            if k == 0:
+            face = frame if seg.kind == "tableback" else cover
+            shot = tabletop.make_scene(face, shelves["seed"], shelves.get("background"), seconds, motion,
+                                       options, shelves.get("pages", ""), shelves.get("title", ""),
+                                       back=seg.kind == "tableback")
+            if k == 0 and seg.kind == "table":
                 table_scene = shot  # the opening lands on this one
             if motion == "off" and not options.light and not options.moving:
                 # Nothing moves: one frame, held.

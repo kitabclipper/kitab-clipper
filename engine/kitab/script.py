@@ -121,7 +121,7 @@ def by_word(language: str) -> str:
 
 def build_intro(book: Book) -> tuple[str, ...]:
     title_line, pages_line = INTRO.get(book.video_language, INTRO["en"])
-    lines = [title_line.format(title=book.narration_title().value, author=book.author.value)]
+    lines = [title_line.format(title=book.spoken_title(), author=book.author.value)]
     if book.pages.value.strip():
         lines.append(pages_line.format(n=book.pages.value.strip()))
     return tuple(lines)

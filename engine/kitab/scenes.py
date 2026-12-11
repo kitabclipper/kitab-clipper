@@ -107,3 +107,28 @@ def plan(words: list[Word], intro_lines: int, video_len: float, layout: str) -> 
         a, b = segments[0], segments[1]
         segments[:2] = [Segment(b.kind, 0.0, b.end, f"{a.text} {b.text}".strip())]
     return segments
+
+
+BACK_SECONDS = 5.0   # how long the back cover shows when a shot is split for it
+
+
+def with_back_cover(segments: list[Segment]) -> tuple[list[Segment], int | None]:
+    """Give the back cover its own shot by splitting the longest shot of the
+    book (before the outro): the front, then about 5 seconds of the back from
+    a little before the middle, then the front again when there is time.
+    Returns the new segments and the index of the back cover's shot (None
+    when no shot is long enough to split)."""
+    candidates = [(s.length, k) for k, s in enumerate(segments) if s.kind != "outro" and s.length >= 4.0]
+    if not candidates:
+        return segments, None
+    _, k = max(candidates)
+    seg = segments[k]
+    kind = "tableback" if seg.kind == "table" else "back"
+    start = seg.start + seg.length * 0.45
+    end = start + min(BACK_SECONDS, max(2.5, seg.length * 0.3))
+    if seg.end - end < MIN_SCENE:  # too little left to come back to the front
+        end = seg.end
+    pieces = [Segment(seg.kind, seg.start, start, seg.text), Segment(kind, start, end, "")]
+    if end < seg.end:
+        pieces.append(Segment(seg.kind, end, seg.end, ""))
+    return segments[:k] + pieces + segments[k + 1:], k + 1

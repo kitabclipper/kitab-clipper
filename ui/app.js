@@ -1235,6 +1235,7 @@ function openBookDialog(mode, book = null) {
   $("edit-note").hidden = mode !== "edit";
   // Store books come with their link; a hand-added book gets one here.
   $("link-field").hidden = mode !== "edit";
+  $("price-field").hidden = mode === "repair";
   $("cover-keep-btn").hidden = true;
   $("cover-pick-btn").textContent = mode === "add" ? "Choose cover image" : "Replace cover";
 
@@ -1265,6 +1266,7 @@ function openBookDialog(mode, book = null) {
     const text = (f) => (typeof f === "string" ? f : f?.value ?? "");
     for (const name of ["title", "author", "pages", "blurb"]) form.elements[name].value = text(book[name]);
     form.elements.store_url.value = book.link ?? book.url ?? "";
+    form.elements.price.value = book.price ?? "";
     form.elements.language.value = book.language ?? "en";
   }
   if (mode === "edit") {
@@ -1516,6 +1518,7 @@ function validateBook(payload, mode) {
   const missing = ["title", "author", "blurb"].filter((k) => !payload[k]);
   if (mode === "add" && !dialogState.cover) missing.push("cover image");
   if (payload.pages && !/^\d+$/.test(payload.pages)) return "Pages must be a whole number, or left empty.";
+  if (payload.price && !/^\$?\s*\d{1,5}(\.\d{1,2})?$/.test(payload.price.replace(/,/g, ""))) return "The price must be a number of dollars, like 7 or 12.50, or left empty.";
   return missing.length ? `Still needed: ${missing.join(", ")}.` : null;
 }
 
@@ -1525,6 +1528,7 @@ $("add-form").addEventListener("submit", async (e) => {
   const form = new FormData(e.target);
   const payload = Object.fromEntries(["title", "author", "pages", "blurb"].map((k) => [k, String(form.get(k) ?? "").trim()]));
   if (mode === "edit") payload.store_url = String(form.get("store_url") ?? "").trim();
+  if (mode !== "repair") payload.price = String(form.get("price") ?? "").trim();
   payload.language = $("language-select").value;
   if (dialogState.guideFrom) payload.guide_from = dialogState.guideFrom;
   if (dialogState.ocr) {
@@ -2099,11 +2103,15 @@ function updateOutroNote() {
   const text = (state.settings?.outro_text ?? "").trim();
   const box = $("outro-check");
   let note;
+  const price = book?.price ?? "";
+  const label = price ? `“Get it for ${price} at”` : "“Get it at”";
+  const noPrice = price ? "" : " No price for this book yet: add one in Edit details and the outro says it.";
   if (!book) note = "";
-  else if (book.link && text) note = `About 4 seconds: the cover, “Get it at” with the store link, and your line “${text}”`;
-  else if (book.link) note = "The cover and “Get it at” with the store link, read out as the site's name. About 3 seconds.";
-  else if (text) note = `This book has no store link, so the outro shows only your line. Add a link in Edit details.`;
-  else note = "No store link for this book and no outro text in Settings, so there is nothing to show. Add a link in Edit details.";
+  else if (book.link && text) note = `About 4 seconds: the cover, ${label} with the store link, and your line “${text}”.${noPrice}`;
+  else if (book.link) note = `The cover and ${label} with the store link, read out as the site's name. About 3 seconds.${noPrice}`;
+  else if (price) note = `This book has no store link, so the outro shows “Get it for ${price}”${text ? ` and your line “${text}”` : ""}. Add a link in Edit details.`;
+  else if (text) note = `This book has no store link or price, so the outro shows only your line. Add them in Edit details.`;
+  else note = "No store link or price for this book and no outro text in Settings, so there is nothing to show. Add them in Edit details.";
   $("outro-note").textContent = box.checked ? note : "No outro on this video.";
 }
 
