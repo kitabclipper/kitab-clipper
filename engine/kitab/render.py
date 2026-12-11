@@ -178,14 +178,100 @@ def _stock(i: int, seconds: float, drift: int, dim: str, motion: dict) -> str:
             + f",scale={WIDTH}:{HEIGHT}:flags=bicubic")
 
 
-def _grown_rect(picture: Path, seconds: float, at: float, grow_from: float) -> tuple[float, float, float, float]:
+# Ken Burns on the book's own shots (the cover and its own pictures): the
+# whole shot slowly zooms in while the view drifts, a different way each
+# scene. The drift stays in the middle of the frame, so the cover box is
+# always fully on screen, even at the strongest zoom (checked in the tests).
+_KB_PATHS = [(0.2, 0.55, 0.8, 0.45), (0.8, 0.55, 0.2, 0.45), (0.3, 0.6, 0.7, 0.4), (0.7, 0.6, 0.3, 0.4)]
+
+
+def _kb_box(scale: float) -> tuple[int, int, int]:
+    """The cover box made `scale` times smaller, centred where the full box is: (w, h, top)."""
+    bw = int(COVER_BOX_W * scale) // 2 * 2
+    bh = int(COVER_BOX_H * scale) // 2 * 2
+    return bw, bh, COVER_Y + (COVER_BOX_H - bh) // 2
+
+
+def _kb_plan(k: int, picture: Path, move: dict) -> tuple[float, tuple, tuple[int, int, int]]:
+    """This shot's Ken Burns: (zoom, drift path, cover box). The shot is made
+    with the cover box smaller by the zoom, so the camera's move ends with
+    the cover at its usual full size; the zoom and drift are the strongest
+    (up to the Movement setting) that keep the whole picture inside TikTok's
+    safe area and above the captions for the whole shot, as it also grows."""
+    zoom = move["zoom_to"]
+    still = (1.0, (0.5, 0.5, 0.5, 0.5), (COVER_BOX_W, COVER_BOX_H, COVER_Y))
+    if zoom <= 1.0:
+        return still
+    g = move["grow_from"]
+    base = _KB_PATHS[k % len(_KB_PATHS)]
+    for step in range(40):
+        z = zoom - (zoom - 1.0) * step / 40
+        if z <= 1.005:
+            break
+        a = 1 - step / 40  # the drift shrinks with the zoom
+        path = tuple(0.5 + (v - 0.5) * a for v in base)
+        bw, bh, top = _kb_box(1 / z)
+        fw, fh = _fit_size(picture, bw, bh)
+        fits = True
+        for q in (0.0, 0.25, 0.5, 0.75, 1.0):
+            s_ = g / (1 - (1 - g) * q) if g < 1.0 else 1.0
+            w, h = fw * s_, fh * s_
+            rect = ((WIDTH - w) / 2, top + (bh - h) / 2, w, h)
+            f = 1 / (1 + (z - 1) * q)
+            view = (WIDTH * (1 - f) * (path[0] + (path[2] - path[0]) * q),
+                    HEIGHT * (1 - f) * (path[1] + (path[3] - path[1]) * q), f)
+            x, y, w2, h2 = _through_view(rect, view)
+            if x < SAFE_LEFT - 0.5 or x + w2 > SAFE_RIGHT + 0.5 or y < SAFE_TOP - 0.5 or y + h2 > CAPTION_TOP + 0.5:
+                fits = False
+                break
+        if fits:
+            return z, path, (bw, bh, top)
+    return still
+
+
+def _ken_burns(k: int, picture: Path, seconds: float, move: dict) -> str:
+    """A camera move over a finished full-frame shot (sub-pixel, so smooth)."""
+    zoom, (x0, y0, x1, y1), _ = _kb_plan(k, picture, move)
+    if zoom <= 1.0:
+        return ""
+    p = _progress(seconds)
+    fraction = f"(1/(1+{zoom - 1:.4f}*{p}))"
+    return "," + _window(fraction, f"{x0:.4f}+({x1 - x0:.4f})*{p}", f"{y0:.4f}+({y1 - y0:.4f})*{p}")
+
+
+def ken_burns_view(k: int, picture: Path, seconds: float, at: float, move: dict) -> tuple[float, float, float]:
+    """The Ken Burns view `at` seconds into a shot: its left, top and size as a share of the frame."""
+    zoom, (x0, y0, x1, y1), _ = _kb_plan(k, picture, move)
+    if zoom <= 1.0:
+        return 0.0, 0.0, 1.0
+    p = min(round(at * FPS) / max(1, round(seconds * FPS)), 1.0)
+    f = 1 / (1 + (zoom - 1) * p)
+    return WIDTH * (1 - f) * (x0 + (x1 - x0) * p), HEIGHT * (1 - f) * (y0 + (y1 - y0) * p), f
+
+
+def _kb_page(i: int, k: int, picture: Path, seconds: float, move: dict) -> str:
+    """The book's own shot (cover or its own picture) with Ken Burns."""
+    _, _, (bw, bh, top) = _kb_plan(k, picture, move)
+    return _book_page(i, picture, seconds, move, (bw, bh), top) + _ken_burns(k, picture, seconds, move)
+
+
+def _through_view(rect: tuple, view: tuple) -> tuple:
+    """A rectangle on the shot, where the Ken Burns view shows it on screen."""
+    left, top, f = view
+    x, y, w, h = rect
+    return ((x - left) / f, (y - top) / f, w / f, h / f)
+
+
+def _grown_rect(picture: Path, seconds: float, at: float, grow_from: float,
+                box: tuple[int, int, int] = (COVER_BOX_W, COVER_BOX_H, COVER_Y)) -> tuple[float, float, float, float]:
     """Where _grow shows the picture `at` seconds into a scene of `seconds`,
-    in the main cover box (x, y, w, h in frame pixels)."""
-    fw, fh = _fit_size(picture, COVER_BOX_W, COVER_BOX_H)
+    in a cover box (w, h, top), as x, y, w, h in frame pixels."""
+    bw, bh, top = box
+    fw, fh = _fit_size(picture, bw, bh)
     p = min(round(at * FPS) / max(1, round(seconds * FPS)), 1.0)
     s = grow_from / (1 - (1 - grow_from) * p) if grow_from < 1.0 else 1.0
     w, h = fw * s, fh * s
-    return ((WIDTH - COVER_BOX_W) // 2 + (COVER_BOX_W - w) / 2, COVER_Y + (COVER_BOX_H - h) / 2, w, h)
+    return ((WIDTH - bw) // 2 + (bw - w) / 2, top + (bh - h) / 2, w, h)
 
 
 def _opening_target(cover: Path, segments: list, whole: list[bool], layout: str, move: dict, at: float) -> tuple:
@@ -196,7 +282,8 @@ def _opening_target(cover: Path, segments: list, whole: list[bool], layout: str,
         return _grown_rect(cover, main_end + 0.5, at, move["grow_from"])
     if first.kind == "cover":
         seconds = first.end - first.start + (CROSSFADE if len(segments) > 1 else 0.0)
-        return _grown_rect(cover, seconds, at, move["grow_from"])
+        box = _kb_plan(0, cover, move)[2]
+        return _through_view(_grown_rect(cover, seconds, at, move["grow_from"], box), ken_burns_view(0, cover, seconds, at, move))
     if first.kind == "stock" and not whole[0]:
         w, h = _fit_size(cover, INSET_W, INSET_H)  # the small cover in the corner
         return (SAFE_LEFT + INSET_BORDER, SAFE_TOP + INSET_BORDER, w, h)
@@ -243,7 +330,7 @@ def render_stock_video(
             chain = _book_page(i, cover, seconds, gentle, (outro.COVER_BOX_W, outro.COVER_BOX_H), outro.COVER_Y, end_screen=True)
         elif seg.kind == "cover":
             i = add_input(cover, seconds)
-            chain = _book_page(i, cover, seconds, move)
+            chain = _kb_page(i, k, cover, seconds, move)
         elif seg.kind == "table":
             from . import tabletop
 
@@ -267,7 +354,7 @@ def render_stock_video(
         elif whole[k]:
             # The book's own picture, shown whole; no cover inset over it.
             i = add_input(frame, seconds)
-            chain = _book_page(i, frame, seconds, move)
+            chain = _kb_page(i, k, frame, seconds, move)
         elif layout == "behind":
             i = add_input(frame, seconds)
             chain = _stock(i, seconds, k, "gblur=sigma=3,eq=brightness=-0.24:saturation=0.85", move)

@@ -212,6 +212,8 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - Needs no stock pictures. Works with the bookcase opening, which lands on the cover on the table, and with the outro.
     - Made in `engine\kitab\tabletop.py`.
 
+    - Ken Burns camera (2026-12-10, "add the ken burns effect"): the cover and the book's own pictures now also get a camera move over the whole shot, a slow zoom with a sideways drift that changes direction every shot, on top of the cover growing. Each shot is made with the cover box smaller by the zoom, so the move ends with the cover at its usual size. The zoom and drift are the strongest (up to 6% Gentle, 12% Strong) that keep the whole cover inside TikTok's safe area and above the captions for the whole shot; tall covers get a smaller move. Still turns it off. Checked in tests/test_ken_burns.py.
+
 15. **Table and scenes** (built 2026-12-10; the client asked for something in between Full scenes and On a table):
     - A look between the two: the title is read with the book on the table (the 3D camera, its options and shelves), then full-screen pictures that fit the words with a small cover in the corner (the book's own pictures first), then the book on the table again when there is time before the outro (as in Full scenes).
     - The same plan as Full scenes, with table shots in place of the flat cover. Each table shot is its own short camera move. Needs stock pictures. About 40 seconds to make a 30-second video.
