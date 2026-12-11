@@ -397,7 +397,7 @@ def render_stock_video(
                                        options, shelves.get("pages", ""), shelves.get("title", ""))
             if k == 0:
                 table_scene = shot  # the opening lands on this one
-            if motion == "off" and not options.light:
+            if motion == "off" and not options.light and not options.moving:
                 # Nothing moves: one frame, held.
                 still = work / f"table-{k}.png"
                 shot.frame(0.0).save(still)

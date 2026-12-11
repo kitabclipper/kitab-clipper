@@ -222,6 +222,9 @@ def make_video(
 
         seed = bookcase.seed_for(book_id)
         backdrop = bookcase.choose_background(book_id, shelves_style)  # an AI bookcase picture, when chosen
+        if backdrop is None and (table_options or {}).get("background") == "library":
+            photo = tabletop.moving_library_photo()  # the moving library: the warmest library photo
+            backdrop = photo.path if photo else None
         if backdrop is None:
             photo = tabletop.library_photo(seed)  # else a real library photo from the pack
             backdrop = photo.path if photo else None  # else the drawn bookcase

@@ -1636,9 +1636,12 @@ function updateLayoutNote() {
   }
   if (total === 0 && NEEDS_PICTURES.has(selectedLayout())) document.querySelector('input[name="layout"][value="cover"]').checked = true;
   $("table-options").hidden = !ON_TABLE.has(selectedLayout());
-  // The background behind the flat cover; the table looks have their own room.
-  $("background-options").hidden = ON_TABLE.has(selectedLayout());
-  $("background-note").hidden = ON_TABLE.has(selectedLayout());
+  // The background: behind the flat cover, or the room behind the table.
+  const onTable = ON_TABLE.has(selectedLayout());
+  $("background-still").textContent = onTable ? "Still shelves" : "Blurred cover";
+  $("background-note").textContent = onTable
+    ? "Moving library: a warm library slides slowly behind the table, as if the room turns round the book."
+    : "Moving library: warm library shelves, softly out of focus, panning slowly behind the cover for the whole video.";
   $("layout-note").textContent = LAYOUT_NOTES[selectedLayout()] +
     (total === 0 ? " No stock pictures yet: add some under Pictures to use Behind the cover, Full scenes and Table and scenes." : "");
 }

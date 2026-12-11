@@ -47,6 +47,19 @@ class TableTop(unittest.TestCase):
         a, b = np.asarray(plain.frame(1.5), np.int16), np.asarray(lit.frame(1.5), np.int16)
         self.assertGreater(np.abs(a - b).max(), 10)
 
+    def test_moving_library_slides_even_when_the_camera_is_still(self):
+        self.assertFalse(tabletop.Options.parse({}).moving)
+        self.assertTrue(tabletop.Options.parse({"background": "library"}).moving)
+        pic = self.dir / "shelves.png"
+        rng = np.random.default_rng(3)
+        Image.fromarray(rng.integers(0, 255, (400, 600, 3), dtype=np.uint8)).save(pic)
+        scene = tabletop.make_scene(self.cover, 1, pic, 4.0, "off", tabletop.Options(moving=True))
+        a, b = np.asarray(scene.frame(0.0), np.int16), np.asarray(scene.frame(3.0), np.int16)
+        self.assertGreater(np.abs(a[60:300] - b[60:300]).mean(), 3)  # the shelves above the book moved
+        x, y, w, h = (int(v) for v in scene.cover_box(0.0))
+        inner = (slice(y + 8, y + h - 8), slice(x + 8, x + w - 8))
+        self.assertEqual(np.abs(a[inner] - b[inner]).max(), 0)  # the cover did not
+
     def test_cover_stays_in_safe_area_above_captions_for_the_whole_move(self):
         for size in [(600, 900), (900, 900), (400, 1000), (1000, 700)]:
             Image.new("RGB", size, "red").save(self.cover)

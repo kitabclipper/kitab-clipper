@@ -223,6 +223,11 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - "Behind the cover": Blurred cover (default) or Moving library, for Cover only, Behind the cover and Full scenes (the table looks have their own room). The library is one picture filling the screen height, joined to its mirror image so it wraps without a seam, panning 2 pixels a frame (whole pixels, so perfectly smooth) for the whole video. Each shot cuts in at its own time, so the pan carries on from shot to shot. Softly out of focus, darker and warmer so the cover and captions stand out. It uses an AI bookcase picture when Settings chooses those, else the warm glass-fronted bookcase photo (the closest to a classical candle-lit library). The outro keeps its dark blurred cover.
     - Checked in tests/test_ken_burns.py (Fast is a bigger move on screen; the library pans by exactly its speed and fills the screen) and the On a table safe-area test, which now covers Fast.
 
+17. **Moving library on the table** (built 2026-12-11; "he meant the table top background"): the client wanted the second Flow video's library behind the book on the table, not behind the flat cover.
+    - The Background choice now also shows for On a table and Table and scenes, as Still shelves (default) or Moving library.
+    - Moving library on the table: the warm library photo (or an AI bookcase picture when Settings chooses those) on the wall behind the table, as a long strip of the photo and its mirror image in turn, sliding steadily left (46 pixels a second at the wall) on top of the 3D camera move, so the room seems to turn round the book. Kept half as blurred as the still shelves, so the spines read, like the room in the client's clip. With Still movement the room still slides, so the shot is made as a clip, not a held frame.
+    - Checked in tests/test_tabletop.py: the shelves move even with the camera still, and the cover's pixels do not change.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)

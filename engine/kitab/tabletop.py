@@ -73,6 +73,7 @@ class Options:
     thickness: str = "auto"   # "auto" (from the page count, else the title), "thin", "medium", "thick"
     low: bool = False         # a low, close camera: the book larger, the table nearly edge on
     light: bool = False       # a soft band of light passing over the cover now and then
+    moving: bool = False      # the library behind slides steadily, as if the room turns round the book
 
     @staticmethod
     def parse(raw: dict | None) -> "Options":
@@ -80,7 +81,7 @@ class Options:
         thickness = str(raw.get("thickness", "auto"))
         if thickness not in ("auto", "thin", "medium", "thick"):
             thickness = "auto"
-        return Options(thickness, bool(raw.get("low")), bool(raw.get("light")))
+        return Options(thickness, bool(raw.get("low")), bool(raw.get("light")), raw.get("background") == "library")
 
 
 def depth_ratio(thickness: str, pages: str = "", title: str = "") -> float:
@@ -273,15 +274,17 @@ class Scene:
             back, _ = bookcase.draw_bookcase(self.seed, 900, 1500)
             height = DRAWN_HEIGHT
         aspect = back.width / back.height
+        moving = self.options.moving
         z, need = TABLE_FAR + 0.3, None
         for cand in np.arange(14.0, TABLE_FAR + 0.29, -0.1):
             x0, x1, y0, y1 = self._wall_view(poses, float(cand))
-            if (x1 - x0) * 1.06 <= height * aspect and (y1 - y0) * 1.06 <= height:
+            # A moving library repeats sideways, so only its height has to fill the view.
+            if (moving or (x1 - x0) * 1.06 <= height * aspect) and (y1 - y0) * 1.06 <= height:
                 z, need = float(cand), (x0, x1, y0, y1)
                 break
         if need is None:  # too close to fill: the photo is shown larger than life instead
             need = self._wall_view(poses, z)
-            height = max(height, (need[3] - need[2]) * 1.06, (need[1] - need[0]) * 1.06 / aspect)
+            height = max(height, (need[3] - need[2]) * 1.06, 0 if moving else (need[1] - need[0]) * 1.06 / aspect)
         self.wall_z = z
         x0, x1, y0, y1 = need
         cx, spare = (x0 + x1) / 2, height - (y1 - y0)
@@ -289,10 +292,12 @@ class Scene:
         self.wall = (cx - height * aspect / 2, cx + height * aspect / 2, bottom, bottom + height)
 
         # Out of focus as a lens would leave it: more the further behind the book.
-        tex_h = min(back.height, 1600)
+        tex_h = min(back.height, 900 if moving else 1600)
         back = back.resize((int(tex_h * aspect), tex_h), Image.LANCZOS) if back.height != tex_h else back
         dist = z + self.radius
         screen_r = 38 * z / (z + self.radius)
+        if moving:
+            screen_r *= 0.5  # the moving library is kept sharper, like the room in the client's clip
         back = lens_blur(back, max(2.0, screen_r * (tex_h / height) / (self.f / dist)))
         arr = np.asarray(back, np.float32) * np.array([1.04, 0.97, 0.88], np.float32) * 0.92
         if arr.mean() > 100:  # bright rooms brought down to the same evening light
@@ -302,6 +307,9 @@ class Scene:
         fall = 1.05 - 0.35 * ((xx / arr.shape[1] - 0.5) * 1.4) ** 2 - 0.30 * (1 - yy / arr.shape[0]) ** 2
         arr *= np.clip(fall, 0.55, 1.05)[..., None]
         self.wall_tex = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+        self.pan = None
+        if moving:
+            self._make_moving_wall(need, height, aspect, z)
 
         # The table: from just in front of the lowest view to a little before the wall.
         near = []
@@ -316,6 +324,37 @@ class Scene:
         reach = max(abs(near[:, 0]).max(), 3.0) * 1.3
         self.table = (-reach, reach, near[:, 2].min() - 0.3, TABLE_FAR)
         self.table_tex = self._wood()
+
+    # How fast the moving library slides, in screen pixels a second at the wall.
+    PAN_SPEED = 46
+
+    def _make_moving_wall(self, need, height: float, aspect: float, z: float) -> None:
+        """Make the wall a long strip of the photo and its mirror image in turn
+        (so every join matches), wide enough to slide for the whole video
+        without its ends coming into view."""
+        width = height * aspect                       # one photo, in world units
+        speed = self.PAN_SPEED * (z + self.radius) / self.f
+        period = 2 * width                            # photo + mirror: the pattern repeats after this
+        view = need[1] - need[0]
+        tiles = int(math.ceil((view + period) / width)) + 1
+        tile = self.wall_tex
+        mirror = ImageOps.mirror(tile)
+        strip = Image.new("RGB", (tile.width * tiles, tile.height))
+        for k in range(tiles):
+            strip.paste(tile if k % 2 == 0 else mirror, (k * tile.width, 0))
+        self.wall_tex = strip
+        left = need[0] - width * 0.03
+        self.wall = (left, left + width * tiles, self.wall[2], self.wall[3])
+        self.pan = (speed, period)
+
+    def _wall_at(self, t: float) -> tuple[float, float, float, float]:
+        """The wall's rectangle at `t` seconds: sliding left when the library moves."""
+        if self.pan is None:
+            return self.wall
+        speed, period = self.pan
+        shift = (speed * t) % period
+        x0, x1, y0, y1 = self.wall
+        return (x0 - shift, x1 - shift, y0, y1)
 
     def _wall_view(self, poses, z: float) -> tuple[float, float, float, float]:
         """The part of a wall at depth `z` that any of the camera's views can
@@ -488,7 +527,7 @@ class Scene:
 
         # The room, at half size: shelves, table, the book's reflection.
         room = Image.new("RGBA", (W // 2, H // 2), (20, 12, 8, 255))
-        x0, x1, y0, y1 = self.wall
+        x0, x1, y0, y1 = self._wall_at(t)
         z = self.wall_z
         self._warp(room, self.wall_tex, [half((x0, y1, z)), half((x1, y1, z)), half((x1, y0, z)), half((x0, y0, z))])
         self._draw_table(room, half)
