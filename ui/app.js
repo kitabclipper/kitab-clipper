@@ -1619,11 +1619,14 @@ const LAYOUT_NOTES = {
   cover: "The cover over a blurred copy of itself.",
   behind: "The cover stays big. Slowly moving pictures that fit the words play behind it.",
   scenes: "Title on the full cover, then full-screen pictures with a small cover in the corner, then the cover again.",
+  tablescenes: "In between: the book on the table while the title is read, then full-screen pictures that fit the words with a small cover in the corner, then the book on the table again.",
   table: "The book standing on a wooden table in front of library shelves out of focus, filmed by a camera that slowly moves round and in towards it (Movement sets how far). The shelves are a library photo from the picture pack, or an AI bookcase picture when those are chosen in Settings.",
 };
 
 // Looks that need stock pictures; Cover only and On a table do not.
-const NEEDS_PICTURES = new Set(["behind", "scenes"]);
+const NEEDS_PICTURES = new Set(["behind", "scenes", "tablescenes"]);
+// Looks with the book on the table, which show the table options.
+const ON_TABLE = new Set(["table", "tablescenes"]);
 
 function updateLayoutNote() {
   // Held-back pictures never appear in a video, so they do not count here.
@@ -1632,9 +1635,9 @@ function updateLayoutNote() {
     if (NEEDS_PICTURES.has(radio.value)) radio.disabled = total === 0;
   }
   if (total === 0 && NEEDS_PICTURES.has(selectedLayout())) document.querySelector('input[name="layout"][value="cover"]').checked = true;
-  $("table-options").hidden = selectedLayout() !== "table";
+  $("table-options").hidden = !ON_TABLE.has(selectedLayout());
   $("layout-note").textContent = LAYOUT_NOTES[selectedLayout()] +
-    (total === 0 ? " No stock pictures yet: add some under Pictures to use Behind the cover and Full scenes." : "");
+    (total === 0 ? " No stock pictures yet: add some under Pictures to use Behind the cover, Full scenes and Table and scenes." : "");
 }
 
 for (const radio of document.querySelectorAll('input[name="layout"]')) {

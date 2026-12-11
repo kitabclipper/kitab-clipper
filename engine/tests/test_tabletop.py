@@ -79,6 +79,23 @@ class TableTop(unittest.TestCase):
         self.assertEqual([(s.kind, s.start, s.end) for s in segs], [("table", 0.0, 20.0)])
         self.assertIn("table", scenes.LAYOUTS)
 
+    def test_table_and_scenes_opens_and_closes_on_the_table_with_pictures_between(self):
+        words = [Word("The", 0.0, 0.4, 0), Word("Title", 0.4, 1.4, 0)]
+        t = 1.6
+        for sentence in (1, 2, 3):
+            for _ in range(8):
+                words.append(Word("word", t, t + 0.4, sentence))
+                t += 0.45
+        segs = scenes.plan(words, 1, t + 1.5, "tablescenes")
+        kinds = [s.kind for s in segs]
+        self.assertEqual(kinds[0], "table")
+        self.assertEqual(kinds[-1], "table")
+        self.assertIn("stock", kinds)
+        self.assertNotIn("cover", kinds)
+        # Full scenes is the same plan with the flat cover instead of the table.
+        same = scenes.plan(words, 1, t + 1.5, "scenes")
+        self.assertEqual([(s.start, s.end) for s in segs], [(s.start, s.end) for s in same])
+
 
 if __name__ == "__main__":
     unittest.main()

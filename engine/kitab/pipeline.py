@@ -215,7 +215,7 @@ def make_video(
 
         shelf = {"seed": bookcase.seed_for(book_id), "background": bookcase.choose_background(book_id, opening)}
     shelves = None
-    if layout == "table":
+    if layout in ("table", "tablescenes"):
         from . import bookcase
 
         from . import tabletop

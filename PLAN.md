@@ -212,6 +212,10 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - Needs no stock pictures. Works with the bookcase opening, which lands on the cover on the table, and with the outro.
     - Made in `engine\kitab\tabletop.py`.
 
+15. **Table and scenes** (built 2026-12-10; the client asked for something in between Full scenes and On a table):
+    - A look between the two: the title is read with the book on the table (the 3D camera, its options and shelves), then full-screen pictures that fit the words with a small cover in the corner (the book's own pictures first), then the book on the table again when there is time before the outro (as in Full scenes).
+    - The same plan as Full scenes, with table shots in place of the flat cover. Each table shot is its own short camera move. Needs stock pictures. About 40 seconds to make a 30-second video.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)

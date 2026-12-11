@@ -217,7 +217,7 @@ def render_stock_video(
     opening: dict | None = None,  # {"seed": int, "background": Path | None}: the bookcase opening
     shelves: dict | None = None,  # On a table: {"seed", "background", "options", "pages", "title"}
 ) -> Path:
-    """Every look: cover only, behind the cover, full scenes, on a table, with an outro
+    """Every look: cover only, behind the cover, full scenes, table and scenes, on a table, with an outro
     scene at the end when the segments include one."""
     from . import outro
 
@@ -249,16 +249,18 @@ def render_stock_video(
 
             shelves = shelves or {"seed": 0, "background": None}
             options = tabletop.Options.parse(shelves.get("options"))
-            table_scene = tabletop.make_scene(cover, shelves["seed"], shelves.get("background"), seconds, motion,
-                                              options, shelves.get("pages", ""), shelves.get("title", ""))
+            shot = tabletop.make_scene(cover, shelves["seed"], shelves.get("background"), seconds, motion,
+                                       options, shelves.get("pages", ""), shelves.get("title", ""))
+            if k == 0:
+                table_scene = shot  # the opening lands on this one
             if motion == "off" and not options.light:
                 # Nothing moves: one frame, held.
-                still = work / "table.png"
-                table_scene.frame(0.0).save(still)
+                still = work / f"table-{k}.png"
+                shot.frame(0.0).save(still)
                 i = add_input(still, seconds)
                 chain = f"[{i}:v]{_hold(seconds)}"
             else:
-                clip = tabletop.make_clip(table_scene, work / "table.mp4")
+                clip = tabletop.make_clip(shot, work / f"table-{k}.mp4")
                 inputs.extend(["-i", str(clip.resolve())])
                 i = len(inputs) // 2 - 1
                 chain = f"[{i}:v]setpts=PTS-STARTPTS"

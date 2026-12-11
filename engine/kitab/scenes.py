@@ -6,6 +6,9 @@ Layouts:
           stock pictures replace the blurred background, one per scene
   scenes  title read over the full cover, then full-screen stock pictures
           with a small cover in the corner, then the full cover again
+  tablescenes  in between: title read with the book on the table, then
+          full-screen stock pictures with a small cover in the corner, then
+          the book on the table again
   table   the book standing on a table in front of blurred library shelves,
           the camera slowly moving in (one scene, no stock pictures)
 
@@ -20,7 +23,7 @@ from dataclasses import dataclass
 
 from .voice import Word
 
-LAYOUTS = ("cover", "behind", "scenes", "table")
+LAYOUTS = ("cover", "behind", "scenes", "tablescenes", "table")
 MIN_SCENE = 2.5
 MAX_SCENE = 6.5
 END_COVER_MIN = 0.8
@@ -88,12 +91,16 @@ def plan(words: list[Word], intro_lines: int, video_len: float, layout: str) -> 
         segments.append(Segment("cover", 0.0, first, title_text))
     segments += [Segment("stock", s, e, t) for s, e, t in merged]
 
-    if layout == "scenes" and body:
+    if layout in ("scenes", "tablescenes") and body:
         end_cover = body[-1].end + 0.2
         last = segments[-1]
         if video_len - end_cover >= END_COVER_MIN and end_cover - last.start >= MIN_SCENE:
             segments[-1] = Segment("stock", last.start, end_cover, last.text)
             segments.append(Segment("cover", end_cover, video_len, ""))
+
+    if layout == "tablescenes":
+        # The book's own shots are on the table instead of the flat cover.
+        segments = [Segment("table", s.start, s.end, s.text) if s.kind == "cover" else s for s in segments]
 
     # The very first scene can be short when the title is short; fold it in.
     if len(segments) > 1 and segments[0].length < 1.0:
