@@ -1636,6 +1636,9 @@ function updateLayoutNote() {
   }
   if (total === 0 && NEEDS_PICTURES.has(selectedLayout())) document.querySelector('input[name="layout"][value="cover"]').checked = true;
   $("table-options").hidden = !ON_TABLE.has(selectedLayout());
+  // The background behind the flat cover; the table looks have their own room.
+  $("background-options").hidden = ON_TABLE.has(selectedLayout());
+  $("background-note").hidden = ON_TABLE.has(selectedLayout());
   $("layout-note").textContent = LAYOUT_NOTES[selectedLayout()] +
     (total === 0 ? " No stock pictures yet: add some under Pictures to use Behind the cover, Full scenes and Table and scenes." : "");
 }
@@ -1653,10 +1656,11 @@ function tableOptions() {
     thickness: document.querySelector('input[name="thickness"]:checked').value,
     low: $("table-low").checked,
     light: $("table-light").checked,
+    background: document.querySelector('input[name="cover-background"]:checked').value,
   };
 }
 
-for (const input of document.querySelectorAll('#table-options input')) {
+for (const input of document.querySelectorAll('#table-options input, #background-options input')) {
   input.addEventListener("change", () => localStorage.setItem("kc-table", JSON.stringify(tableOptions())));
 }
 
@@ -1671,6 +1675,8 @@ function restoreTableOptions() {
   if (radio) radio.checked = true;
   $("table-low").checked = saved.low === true;
   $("table-light").checked = saved.light === true;
+  const background = document.querySelector(`input[name="cover-background"][value="${saved.background}"]`);
+  if (background) background.checked = true;
 }
 
 async function loadPictures() {

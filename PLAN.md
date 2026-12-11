@@ -218,6 +218,11 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - A look between the two: the title is read with the book on the table (the 3D camera, its options and shelves), then full-screen pictures that fit the words with a small cover in the corner (the book's own pictures first), then the book on the table again when there is time before the outro (as in Full scenes).
     - The same plan as Full scenes, with table shots in place of the flat cover. Each table shot is its own short camera move. Needs stock pictures. About 40 seconds to make a 30-second video.
 
+16. **Fast movement and the moving library** (built 2026-12-11; the client asked for a sped-up Ken Burns and a background like a second Flow video: a warm classical library the camera pans round, in a seamless loop):
+    - Movement gets a fourth choice, Fast: the cover grows from 85% and the camera zooms up to 22% (Strong: 90% and 12%), with stock pictures moving as much. The fitting keeps the zoom and gives up drift first, so the whole cover stays inside the safe area. On a table gets a matching wider, closer camera move.
+    - "Behind the cover": Blurred cover (default) or Moving library, for Cover only, Behind the cover and Full scenes (the table looks have their own room). The library is one picture filling the screen height, joined to its mirror image so it wraps without a seam, panning 2 pixels a frame (whole pixels, so perfectly smooth) for the whole video. Each shot cuts in at its own time, so the pan carries on from shot to shot. Softly out of focus, darker and warmer so the cover and captions stand out. It uses an AI bookcase picture when Settings chooses those, else the warm glass-fronted bookcase photo (the closest to a classical candle-lit library). The outro keeps its dark blurred cover.
+    - Checked in tests/test_ken_burns.py (Fast is a bigger move on screen; the library pans by exactly its speed and fills the screen) and the On a table safe-area test, which now covers Fast.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)

@@ -227,8 +227,21 @@ def make_video(
             backdrop = photo.path if photo else None  # else the drawn bookcase
         shelves = {"seed": seed, "background": backdrop, "options": table_options,
                    "pages": book.pages.value, "title": book.title.value}
+    library = None
+    library_warning = ""
+    if (table_options or {}).get("background") == "library" and layout not in ("table", "tablescenes"):
+        from . import bookcase
+        from . import tabletop
+
+        # The same pictures as On a table: an AI bookcase picture when chosen, else a library photo.
+        library = bookcase.choose_background(book_id, shelves_style)
+        if library is None:
+            photo = tabletop.moving_library_photo()  # the warmest library photo
+            library = photo.path if photo else None
+        if library is None:
+            library_warning = "No library picture to move behind the cover, so the blurred cover was used."
     out = render_stock_video(book.cover_path, segments, frames, layout, sound, ass, video_len, out_file, whole, motion,
-                             shelf, shelves)
+                             shelf, shelves, library)
 
     on_progress("Checking the result")
     actual = probe_duration(out)
@@ -239,6 +252,8 @@ def make_video(
     warnings = book.warnings()
     if outro_warning:
         warnings.append(outro_warning)
+    if library_warning:
+        warnings.append(library_warning)
     if speed > 1.0 and recording:
         warnings.append(f"Your recording was played {round((speed - 1) * 100)}% faster to fit {length_seconds}s.")
     elif speed > 1.0:

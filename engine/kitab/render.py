@@ -70,7 +70,40 @@ MOTION = {
     "off": {"grow_from": 1.0, "zoom_to": 1.0},
     "gentle": {"grow_from": 0.95, "zoom_to": 1.06},
     "strong": {"grow_from": 0.90, "zoom_to": 1.12},
+    "fast": {"grow_from": 0.85, "zoom_to": 1.22},  # sped-up Ken Burns: a bigger move in the same time
 }
+
+LIBRARY_PAN = 2  # pixels a frame (60 a second): whole pixels, so the pan is perfectly smooth
+
+
+def make_library_background(picture: Path, seconds: float, out: Path) -> Path:
+    """The moving library behind the cover: a library picture filling the
+    screen height, panning sideways at a steady speed for the whole video.
+    The picture is joined to its mirror image so the pan wraps round without
+    a seam, softly out of focus and warmly lit so the cover stays the subject."""
+    from PIL import Image, ImageFilter, ImageOps
+
+    with Image.open(picture) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        w = max(WIDTH, round(im.width * HEIGHT / im.height))
+        im = im.resize((w, HEIGHT), Image.LANCZOS)
+    strip = Image.new("RGB", (2 * w + WIDTH, HEIGHT))
+    strip.paste(im, (0, 0))
+    strip.paste(ImageOps.mirror(im), (w, 0))
+    strip.paste(im.crop((0, 0, WIDTH, HEIGHT)), (2 * w, 0))  # so the last view wraps to the first
+    strip = strip.filter(ImageFilter.GaussianBlur(4))
+    still = out.with_suffix(".png")
+    strip.save(still)
+    _run([
+        str(paths.FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
+        "-loop", "1", "-framerate", str(FPS), "-i", str(still), "-t", f"{seconds + 1:.3f}",
+        "-vf", (f"crop={WIDTH}:{HEIGHT}:x='mod({LIBRARY_PAN}*n,{2 * w})':y=0,"
+                "eq=brightness=-0.16:saturation=1.0,colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.06:bm=-0.06,"
+                "vignette=angle=PI/3.6,format=yuv420p"),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out),
+    ])
+    still.unlink(missing_ok=True)
+    return out
 
 
 def _fit_size(picture: Path, box_w: int, box_h: int) -> tuple[int, int]:
@@ -133,7 +166,7 @@ SHADOW_PAD = 90  # room around the cover for its soft shadow to fade out
 
 
 def _book_page(i: int, picture: Path, seconds: float, motion: dict, box=(COVER_BOX_W, COVER_BOX_H),
-               top: int = COVER_Y, end_screen: bool = False) -> str:
+               top: int = COVER_Y, end_screen: bool = False, library: int | None = None) -> str:
     """The cover, or another picture of the book, shown whole in a box over a
     blurred copy of itself.
 
@@ -143,6 +176,13 @@ def _book_page(i: int, picture: Path, seconds: float, motion: dict, box=(COVER_B
     the cover itself is untouched."""
     bw, bh = box
     x0 = (WIDTH - bw) // 2
+    if library is not None:
+        # The moving library (input `library`, already cut to this shot) behind the cover.
+        return (
+            f"[{library}:v]setpts=PTS-STARTPTS,fps={FPS}[bg{i}];[{i}:v]null[b{i}];"
+            + _grow(f"b{i}", picture, bw, bh, seconds, motion["grow_from"], f"fg{i}") + ";"
+            f"[bg{i}][fg{i}]overlay=x={x0}:y={top}:shortest=1"
+        )
     if not end_screen:
         return (
             f"[{i}:v]split[a{i}][b{i}];"
@@ -208,25 +248,28 @@ def _kb_plan(k: int, picture: Path, move: dict) -> tuple[float, tuple, tuple[int
         z = zoom - (zoom - 1.0) * step / 40
         if z <= 1.005:
             break
-        a = 1 - step / 40  # the drift shrinks with the zoom
-        path = tuple(0.5 + (v - 0.5) * a for v in base)
-        bw, bh, top = _kb_box(1 / z)
-        fw, fh = _fit_size(picture, bw, bh)
-        fits = True
-        for q in (0.0, 0.25, 0.5, 0.75, 1.0):
-            s_ = g / (1 - (1 - g) * q) if g < 1.0 else 1.0
-            w, h = fw * s_, fh * s_
-            rect = ((WIDTH - w) / 2, top + (bh - h) / 2, w, h)
-            f = 1 / (1 + (z - 1) * q)
-            view = (WIDTH * (1 - f) * (path[0] + (path[2] - path[0]) * q),
-                    HEIGHT * (1 - f) * (path[1] + (path[3] - path[1]) * q), f)
-            x, y, w2, h2 = _through_view(rect, view)
-            if x < SAFE_LEFT - 0.5 or x + w2 > SAFE_RIGHT + 0.5 or y < SAFE_TOP - 0.5 or y + h2 > CAPTION_TOP + 0.5:
-                fits = False
-                break
-        if fits:
-            return z, path, (bw, bh, top)
+        for a in (1.0, 0.6, 0.3, 0.0):  # keep the zoom; give up drift first
+            found = _kb_fits(z, tuple(0.5 + (v - 0.5) * a for v in base), picture, g)
+            if found:
+                return found
     return still
+
+
+def _kb_fits(z: float, path: tuple, picture: Path, g: float):
+    """(zoom, path, box) when this move keeps the whole picture in the safe area, else None."""
+    bw, bh, top = _kb_box(1 / z)
+    fw, fh = _fit_size(picture, bw, bh)
+    for q in (0.0, 0.25, 0.5, 0.75, 1.0):
+        s_ = g / (1 - (1 - g) * q) if g < 1.0 else 1.0
+        w, h = fw * s_, fh * s_
+        rect = ((WIDTH - w) / 2, top + (bh - h) / 2, w, h)
+        f = 1 / (1 + (z - 1) * q)
+        view = (WIDTH * (1 - f) * (path[0] + (path[2] - path[0]) * q),
+                HEIGHT * (1 - f) * (path[1] + (path[3] - path[1]) * q), f)
+        x, y, w2, h2 = _through_view(rect, view)
+        if x < SAFE_LEFT - 0.5 or x + w2 > SAFE_RIGHT + 0.5 or y < SAFE_TOP - 0.5 or y + h2 > CAPTION_TOP + 0.5:
+            return None
+    return z, path, (bw, bh, top)
 
 
 def _ken_burns(k: int, picture: Path, seconds: float, move: dict) -> str:
@@ -249,10 +292,11 @@ def ken_burns_view(k: int, picture: Path, seconds: float, at: float, move: dict)
     return WIDTH * (1 - f) * (x0 + (x1 - x0) * p), HEIGHT * (1 - f) * (y0 + (y1 - y0) * p), f
 
 
-def _kb_page(i: int, k: int, picture: Path, seconds: float, move: dict) -> str:
+def _kb_page(i: int, k: int, picture: Path, seconds: float, move: dict, library: int | None = None) -> str:
     """The book's own shot (cover or its own picture) with Ken Burns."""
     _, _, (bw, bh, top) = _kb_plan(k, picture, move)
-    return _book_page(i, picture, seconds, move, (bw, bh), top) + _ken_burns(k, picture, seconds, move)
+    return (_book_page(i, picture, seconds, move, (bw, bh), top, library=library)
+            + _ken_burns(k, picture, seconds, move))
 
 
 def _through_view(rect: tuple, view: tuple) -> tuple:
@@ -303,6 +347,7 @@ def render_stock_video(
     motion: str = "off",
     opening: dict | None = None,  # {"seed": int, "background": Path | None}: the bookcase opening
     shelves: dict | None = None,  # On a table: {"seed", "background", "options", "pages", "title"}
+    library: Path | None = None,  # a library picture: the moving library behind the cover shots
 ) -> Path:
     """Every look: cover only, behind the cover, full scenes, table and scenes, on a table, with an outro
     scene at the end when the segments include one."""
@@ -317,7 +362,19 @@ def render_stock_video(
     def add_input(path: Path, seconds: float) -> int:
         # One still picture; the filters repeat it for `seconds` (see _hold).
         inputs.extend(["-i", str(path.resolve())])
-        return len(inputs) // 2 - 1
+        return inputs.count("-i") - 1
+
+    library_clip = None
+    if library is not None and any(seg.kind == "cover" or (whole and whole[k])
+                                   for k, seg in enumerate(segments)):
+        library_clip = make_library_background(library, duration, work / "library.mp4")
+
+    def add_library(start: float, seconds: float) -> int | None:
+        # The library clip from `start`, so the pan carries on from shot to shot.
+        if library_clip is None:
+            return None
+        inputs.extend(["-ss", f"{start:.3f}", "-t", f"{seconds:.3f}", "-i", str(library_clip)])
+        return inputs.count("-i") - 1
 
     table_scene = None
     last = len(segments) - 1
@@ -330,7 +387,7 @@ def render_stock_video(
             chain = _book_page(i, cover, seconds, gentle, (outro.COVER_BOX_W, outro.COVER_BOX_H), outro.COVER_Y, end_screen=True)
         elif seg.kind == "cover":
             i = add_input(cover, seconds)
-            chain = _kb_page(i, k, cover, seconds, move)
+            chain = _kb_page(i, k, cover, seconds, move, add_library(seg.start, seconds))
         elif seg.kind == "table":
             from . import tabletop
 
@@ -349,12 +406,12 @@ def render_stock_video(
             else:
                 clip = tabletop.make_clip(shot, work / f"table-{k}.mp4")
                 inputs.extend(["-i", str(clip.resolve())])
-                i = len(inputs) // 2 - 1
+                i = inputs.count("-i") - 1
                 chain = f"[{i}:v]setpts=PTS-STARTPTS"
         elif whole[k]:
             # The book's own picture, shown whole; no cover inset over it.
             i = add_input(frame, seconds)
-            chain = _kb_page(i, k, frame, seconds, move)
+            chain = _kb_page(i, k, frame, seconds, move, add_library(seg.start, seconds))
         elif layout == "behind":
             i = add_input(frame, seconds)
             chain = _stock(i, seconds, k, "gblur=sigma=3,eq=brightness=-0.24:saturation=0.85", move)
@@ -376,7 +433,7 @@ def render_stock_video(
         )
         current = f"x{k}"
 
-    audio = len(inputs) // 2
+    audio = inputs.count("-i")
     if layout == "behind":
         main_end = next((seg.start for seg in segments if seg.kind == "outro"), duration)
         c = add_input(cover, main_end + 0.5)
@@ -408,7 +465,7 @@ def render_stock_video(
             target = _opening_target(cover, segments, whole, layout, move, seconds)
         clip = bookcase.make_clip(cover, target, work / "opening.mp4", opening["seed"], opening.get("background"), seconds)
         inputs.extend(["-i", str(clip.resolve())])
-        b = len(inputs) // 2 - 1
+        b = inputs.count("-i") - 1
         audio += 1
         parts.append(f"[{b}:v]format=yuva420p,fade=t=out:st={seconds - bookcase.FADE:.3f}:d={bookcase.FADE}:alpha=1,"
                      f"setpts=PTS-STARTPTS[open]")

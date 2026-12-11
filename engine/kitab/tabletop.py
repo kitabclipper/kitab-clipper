@@ -59,6 +59,7 @@ MOVES = {
     "off": {"orbit": (18.0, 18.0), "dolly": 0.0},
     "gentle": {"orbit": (22.0, 14.0), "dolly": 0.10},
     "strong": {"orbit": (28.0, 12.0), "dolly": 0.20},
+    "fast": {"orbit": (36.0, 12.0), "dolly": 0.24},
 }
 
 # Where the cover's centre sits on screen, and its largest size there. Kept
@@ -106,6 +107,25 @@ def library_photo(seed: int):
         return None
     found.sort(key=lambda p: p.file)
     return found[seed % len(found)] if found else None
+
+
+# For the moving library: the warm, old-wood photos first, like a classical
+# candle-lit library; the bright modern shelves last.
+MOVING_LIBRARY_ORDER = ("4d24b222", "d88afb36", "f7e275d8")
+
+
+def moving_library_photo():
+    """The pack's library photo for the moving library (the warmest one there
+    is), skipping any held back under Pictures; None when the pack has none."""
+    from . import stock
+    import hashlib
+
+    try:
+        found = {hashlib.sha256(p.path.read_bytes()).hexdigest()[:8]: p for p in stock.library()
+                 if p.origin == "pack" and p.path.is_file()}
+    except (OSError, ValueError):
+        return None
+    return next((found[h] for h in MOVING_LIBRARY_ORDER if h in found), None)
 
 
 # ---------- a camera lens ----------
