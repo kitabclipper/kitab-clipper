@@ -2032,6 +2032,7 @@ $("open-settings").addEventListener("click", async () => {
   showBookcase();
   await showUpdateVersion();
   showKeyStatus();
+  resetUninstall();
   $("settings-dialog").showModal();
 });
 
@@ -2244,3 +2245,46 @@ $("update-install-btn").addEventListener("click", async () => {
 });
 loadLibrary();
 loadVoices();
+
+// ---------- Uninstall (Settings) ----------
+
+// Two steps, so one stray click never starts it: the button asks, the second confirms.
+async function resetUninstall() {
+  $("uninstall-confirm").hidden = true;
+  $("uninstall-confirm").disabled = false;
+  $("uninstall-cancel").hidden = true;
+  $("uninstall-btn").hidden = false;
+  $("uninstall-status").textContent = "";
+  let installed = false;
+  try {
+    installed = await invoke("can_uninstall");
+  } catch {
+    installed = false;
+  }
+  $("uninstall-btn").disabled = !installed;
+  if (!installed) $("uninstall-status").textContent = "This copy was not installed with Setup, so there is nothing to uninstall here.";
+}
+
+$("uninstall-btn").addEventListener("click", () => {
+  $("uninstall-btn").hidden = true;
+  $("uninstall-confirm").hidden = false;
+  $("uninstall-cancel").hidden = false;
+  $("uninstall-status").textContent = "Kitab Clipper will close now. Anything still being made is stopped.";
+  $("uninstall-cancel").focus();
+});
+
+$("uninstall-cancel").addEventListener("click", () => {
+  resetUninstall();
+  $("uninstall-btn").focus();
+});
+
+$("uninstall-confirm").addEventListener("click", async () => {
+  $("uninstall-confirm").disabled = true;
+  $("uninstall-status").textContent = "Opening the uninstaller…";
+  try {
+    await invoke("run_uninstall");
+  } catch (err) {
+    $("uninstall-status").textContent = String(err);
+    $("uninstall-confirm").disabled = false;
+  }
+});

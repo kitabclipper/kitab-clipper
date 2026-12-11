@@ -590,3 +590,6 @@ fieldset.field > legend, .blurb-head label { font-weight: 600; font-size: 13px; 
 .post-site .copy-btn { justify-self: start; margin-top: -2px; }
 .book-item .posted { display: block; font-size: 12px; color: var(--gilt); margin-top: 2px; }
 .book-item .posted:empty { display: none; }
+
+/* The uninstall confirm sits beside "Keep it", not pushed apart. */
+.update-actions .btn-danger { margin-right: 0; }

@@ -122,6 +122,32 @@ fn run_update(app: AppHandle, path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The uninstaller Setup leaves in the app folder; none in a copy that was
+/// not installed with Setup (such as the development copy).
+fn uninstaller() -> Option<PathBuf> {
+    let file = app_root().ok()?.join("Uninstall Kitab Clipper.exe");
+    file.is_file().then_some(file)
+}
+
+/// Whether this copy can be uninstalled from inside the app.
+#[tauri::command]
+fn can_uninstall() -> bool {
+    uninstaller().is_some()
+}
+
+/// Opens the uninstaller (its own window asks whether to keep the books and
+/// videos, and can still be cancelled) and closes the app so its files can go.
+#[tauri::command]
+fn run_uninstall(app: AppHandle) -> Result<(), String> {
+    let file = uninstaller().ok_or_else(|| "This copy was not installed with Setup, so there is no uninstaller.".to_string())?;
+    Command::new(&file)
+        .arg("--uninstall")
+        .spawn()
+        .map_err(|e| format!("The uninstaller could not be started: {e}"))?;
+    app.exit(0);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -138,7 +164,7 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(root.join("stock"), true)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, run_update, store::open_store, post::open_post])
+        .invoke_handler(tauri::generate_handler![engine, run_update, can_uninstall, run_uninstall, store::open_store, post::open_post])
         .run(tauri::generate_context!())
         .expect("error while running Kitab Clipper");
 }
