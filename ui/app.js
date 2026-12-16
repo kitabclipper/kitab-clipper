@@ -58,6 +58,19 @@ function selectedLength() {
   return Number(document.querySelector('input[name="length"]:checked').value);
 }
 
+// Full blurb is sent as 180: as long as the book needs, up to 3 minutes.
+const FULL_LENGTH = 180;
+
+// "30-second" or "full-length", for labels such as "Make a 30-second video".
+function lengthLabel(n = selectedLength()) {
+  return n === FULL_LENGTH ? "full-length" : `${n}-second`;
+}
+
+// "30 seconds" or "3 minutes", for messages about what fits.
+function lengthWords(n = selectedLength()) {
+  return n === FULL_LENGTH ? "3 minutes" : `${n} seconds`;
+}
+
 // ---------- Theme ----------
 
 function applyTheme(theme) {
@@ -210,10 +223,10 @@ async function refreshPreview() {
     if (data.kept.length) parts.push(el("p", { textContent: data.kept.join(" "), dir: "auto" }));
     const leftOut = data.all.slice(data.kept.length);
     if (!data.kept.length) {
-      parts.push(el("p", { className: "cut", textContent: `The first sentence is too long for ${selectedLength()} seconds. Try a longer video.` }));
+      parts.push(el("p", { className: "cut", textContent: `The first sentence is too long for ${lengthWords()}. Try a longer video.` }));
     }
     if (leftOut.length) {
-      parts.push(el("p", { className: "cut", textContent: `Left out to fit ${selectedLength()} seconds` }));
+      parts.push(el("p", { className: "cut", textContent: `Left out to fit ${lengthWords()}` }));
       parts.push(el("p", { className: "left-out", textContent: leftOut.join(" ") }));
     }
     box.replaceChildren(...parts);
@@ -488,7 +501,7 @@ function ownVoiceMessage(s) {
     case "quicken":
       return `Your recording: ${secs(s.seconds)}, ${secs(s.over)} over. It will be played slightly faster to fit, with your pitch kept.`;
     case "too_long":
-      return `Your recording is ${secs(s.over)} too long for a ${len}-second video. Record again a little faster, or choose a longer video.`;
+      return `Your recording is ${secs(s.over)} too long for a ${lengthLabel(len)} video. Record again a little faster, or choose a longer video.`;
     case "outdated":
       return "The words changed since you recorded: the blurb was edited, or the outro was switched. Record again so your voice matches the captions.";
     default:
@@ -785,7 +798,7 @@ function updateRenderLabel() {
       ? "Approve the translation first"
       : !ownVoiceReady()
         ? "Record your voice first"
-        : `Make ${selectedLength()}-second video`;
+        : `Make ${lengthLabel()} video`;
   $("render-btn").disabled = state.blocked || state.rendering || !ownVoiceReady();
 }
 
@@ -797,6 +810,7 @@ function setBlocked(blocked) {
 
 for (const radio of document.querySelectorAll('input[name="length"]')) {
   radio.addEventListener("change", () => {
+    $("length-note").hidden = selectedLength() !== FULL_LENGTH;
     updateRenderLabel();
     refreshPreview();
     showExistingRender();
@@ -851,7 +865,7 @@ $("render-btn").addEventListener("click", async () => {
     // selecting the book again resets the status line, so set "Done" last.
     await loadLibrary(book.book_id);
     showResult(result);
-    progress.textContent = `Done. Your ${selectedLength()}-second video is ready.`;
+    progress.textContent = `Done. Your ${lengthLabel()} video is ready.`;
   } catch (err) {
     progress.textContent = String(err);
     progress.classList.add("is-error");

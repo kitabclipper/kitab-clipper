@@ -236,6 +236,8 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 
 19. **Uninstall from the app** (built 2026-12-11; "add an uninstall button in the app also"): Settings ends with an Uninstall section. "Uninstall Kitab Clipper…" asks first ("Close and uninstall" or "Keep it"), then opens the uninstaller Setup left in the app folder and closes the app. The uninstaller's own window asks whether to keep the books and videos, and can still be cancelled. A copy not installed with Setup (the development copy) shows the button greyed out with a note. Checked in an installed test copy: the button closed the app and the uninstaller opened.
 
+20. **Full blurb length and the GitHub page** (built 2026-12-16): "Full blurb" is a fourth length: the whole blurb with nothing left out, the video as long as the book needs, up to 3 minutes (the longest YouTube Short). Sent to the engine as 180; its folders and files are named "full" (book-full.mp4). Tested: a 72-second video reading all six sentences. The README was rewritten for the people using the app: install from the Setup file (no building), what each look and option does, with screenshots of the app and frames from real videos in docs/. Building from source is folded away at the end.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)

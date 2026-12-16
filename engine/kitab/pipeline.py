@@ -11,7 +11,7 @@ from .book import Book, load_book
 from .captions import build_events, check_matches_script, write_ass
 from .render import prepare_stock_frame, probe_duration, render_stock_video
 from .scenes import LAYOUTS, plan
-from .script import TAIL_SECONDS, WORDS_PER_SECOND, Script, build_script
+from .script import TAIL_SECONDS, WORDS_PER_SECOND, Script, build_script, length_tag, length_words
 from .voice import Narration, Voice
 
 
@@ -51,7 +51,7 @@ def _fit(book: Book, length_seconds: int, voice: Voice, wav: Path, reserve: floa
     script = build_script(book, length_seconds, WORDS_PER_SECOND / (1 - MAX_SAVING), reserve=reserve)
     while True:
         if not script.sentences:
-            raise DoesNotFit(f"The first sentence of the blurb does not fit in {length_seconds}s. Try a longer video.")
+            raise DoesNotFit(f"The first sentence of the blurb does not fit in {length_words(length_seconds)}. Try a longer video.")
         narration = voice.speak(script.spoken, wav)
         if narration.duration <= target:
             return script, narration, 1.0
@@ -106,7 +106,7 @@ def make_video(
     if native:
         book = book.in_own_language()
     suffix = f"-{book.language}" if native else ""
-    work = paths.RENDERS / book_id / f"{length_seconds}s{suffix}"
+    work = paths.RENDERS / book_id / f"{length_tag(length_seconds)}{suffix}"
     note = (outro or {}).get("note", "").strip()
     if outro is not None and not book.link and not note and not book.price:
         outro = None  # nothing to show: no store link and no outro text
@@ -165,7 +165,7 @@ def make_video(
         sound = _join_audio(narration.wav, outro_audio.wav if outro_audio else None, main_len + 0.15, work / "soundtrack.wav")
     ass = write_ass(events, work / "captions.ass")
 
-    out_file = work / f"{book_id}-{length_seconds}s{suffix}.mp4"
+    out_file = work / f"{book_id}-{length_tag(length_seconds)}{suffix}.mp4"
     pictures = []
     segments = plan(narration.words, len(script.intro), main_len, layout)
     if outro is not None:
@@ -280,9 +280,9 @@ def make_video(
     if back_warning:
         warnings.append(back_warning)
     if speed > 1.0 and recording:
-        warnings.append(f"Your recording was played {round((speed - 1) * 100)}% faster to fit {length_seconds}s.")
+        warnings.append(f"Your recording was played {round((speed - 1) * 100)}% faster to fit {length_words(length_seconds)}.")
     elif speed > 1.0:
         warnings.append(f"Voice sped up to {speed:.2f}x so one more sentence of the blurb fits.")
     if script.dropped:
-        warnings.append(f"Blurb shortened: last {script.dropped} sentence(s) left out to fit {length_seconds}s.")
+        warnings.append(f"Blurb shortened: last {script.dropped} sentence(s) left out to fit {length_words(length_seconds)}.")
     return Result(video=out, script=script, seconds=actual, warnings=warnings, pictures=pictures)

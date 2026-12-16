@@ -29,7 +29,7 @@ from .book import (
     set_translation,
     update_book,
 )
-from .script import LENGTHS, build_script, split_sentences
+from .script import LENGTHS, build_script, length_tag, split_sentences
 
 
 def _emit(obj: dict) -> None:
@@ -53,7 +53,8 @@ def _book_json(book: Book) -> dict:
         for language, suffix in (("en", ""), ("native", f"-{book.language}")):
             if language == "native" and book.language == "en":
                 continue
-            p = paths.RENDERS / book.book_id / f"{n}s{suffix}" / f"{book.book_id}-{n}s{suffix}.mp4"
+            tag = length_tag(n)
+            p = paths.RENDERS / book.book_id / f"{tag}{suffix}" / f"{book.book_id}-{tag}{suffix}.mp4"
             if p.exists():
                 renders.append({"length": n, "language": language, "path": str(p), "stale": p.stat().st_mtime < edited})
     from . import posting
@@ -152,8 +153,8 @@ def _recording_args(payload: dict):
     if payload.get("native"):
         book = book.in_own_language()
     length = int(payload["length"])
-    if length not in (30, 45, 60):
-        raise ValueError("length must be 30, 45 or 60")
+    if length not in LENGTHS:
+        raise ValueError(f"length must be one of {LENGTHS}")
     outro = payload.get("outro", "on") == "on"
     note = google.load_settings().get("outro_text", "") if outro else ""
     return book, length, outro, note

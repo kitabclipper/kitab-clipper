@@ -13,7 +13,21 @@ from dataclasses import dataclass
 from .book import Book
 from .honorifics import DOTTED
 
-LENGTHS = (30, 45, 60)
+# Full: the whole blurb, as long as the book needs, up to 3 minutes (the
+# longest a YouTube Short can be). The video ends when the outro does, so a
+# short blurb makes a short video.
+FULL = 180
+LENGTHS = (30, 45, 60, FULL)
+
+
+def length_tag(length: int) -> str:
+    """The length in folder and file names: "30s", or "full"."""
+    return "full" if length == FULL else f"{length}s"
+
+
+def length_words(length: int) -> str:
+    """The length in messages: "30s", or "3 minutes" for Full."""
+    return "3 minutes" if length == FULL else f"{length}s"
 
 # Kokoro at speed 1.0 lands near 2.5 spoken words per second for English
 # prose. This is only the first guess: the pipeline measures the real audio

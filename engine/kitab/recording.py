@@ -24,7 +24,7 @@ import soundfile as sf
 
 from . import paths
 from .book import Book
-from .script import TAIL_SECONDS, WORDS_PER_SECOND, Script, build_script
+from .script import TAIL_SECONDS, WORDS_PER_SECOND, Script, build_script, length_tag
 from .voice import Narration, Word, _spoken_weight
 
 RATE = 24000
@@ -43,7 +43,7 @@ def folder(book_id: str) -> Path:
 
 def _name(book: Book, length: int) -> str:
     """"30s" for English, "30s-ur" for a video in the book's own language."""
-    return f"{length}s" + (f"-{book.language}" if book.native else "")
+    return length_tag(length) + (f"-{book.language}" if book.native else "")
 
 
 def outro_reserve(book: Book, outro: bool, note: str) -> float:
