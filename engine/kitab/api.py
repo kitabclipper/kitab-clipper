@@ -125,6 +125,7 @@ def cmd_add(payload: dict) -> dict:
         # The store's other pictures the person kept, in the store's order.
         pictures=[(Path(p["path"]), str(p.get("url", ""))) for p in payload.get("pictures") or []],
         price=str(payload.get("price", "")),
+        was_price=str(payload.get("was_price", "")),
     )
     return _book_json(book)
 
@@ -586,6 +587,103 @@ def cmd_retag_picture(payload: dict) -> dict:
     return cmd_pictures()
 
 
+def _handle(url: str) -> str:
+    """"https://amibookstore.us/products/a-book?x=1" -> "a-book"."""
+    import urllib.parse
+
+    path = urllib.parse.urlsplit(url or "").path
+    return path.rsplit("/products/", 1)[1].strip("/") if "/products/" in path else ""
+
+
+PRICE_CHECK_HOURS = 12
+
+
+def cmd_price_check_due() -> dict:
+    """The store books to check, and whether a check is due (one every
+    PRICE_CHECK_HOURS, run when the app opens)."""
+    from datetime import timezone
+
+    handles = []
+    for f in paths.BOOKS.glob("*/book.json"):
+        try:
+            b = load_book(f.parent.name, check_cover=False)
+        except Exception:
+            continue
+        h = _handle(b.link)
+        if h:
+            handles.append(h)
+    last = google.load_settings().get("price_checked_at", "")
+    due = True
+    if last:
+        try:
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(last)
+            due = age.total_seconds() > PRICE_CHECK_HOURS * 3600
+        except ValueError:
+            pass
+    return {"due": due and bool(handles), "handles": sorted(set(handles)), "last": last}
+
+
+def cmd_store_prices(payload: dict) -> dict:
+    """Prices the store shows now ({"products": [{"handle", "price", "was"}]}),
+    saved to the books that came from those pages. Only prices change."""
+    from datetime import timezone
+
+    from .book import set_store_prices
+
+    if payload.get("error"):
+        raise ValueError(str(payload["error"]))
+    found = {str(p.get("handle", "")): p for p in payload.get("products") or []}
+    changed, on_sale, missing = [], [], []
+    for f in sorted(paths.BOOKS.glob("*/book.json")):
+        try:
+            b = load_book(f.parent.name, check_cover=False)
+        except Exception:
+            continue
+        h = _handle(b.link)
+        if not h:
+            continue
+        p = found.get(h)
+        if not p:
+            missing.append(b.title.value)
+            continue
+        try:
+            new, did = set_store_prices(b.book_id, str(p.get("price", "")), str(p.get("was", "")))
+        except ValueError:
+            continue
+        if did:
+            changed.append({"book_id": b.book_id, "title": b.title.value, "old": b.price, "old_was": b.was_price,
+                            "price": new.price, "was": new.was_price})
+        if new.was_price:
+            on_sale.append({"book_id": b.book_id, "title": b.title.value, "price": new.price, "was": new.was_price})
+    google.save_settings({"price_checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    return {"checked": len(found), "changed": changed, "on_sale": on_sale, "missing": missing}
+
+
+def cmd_render_list(payload: dict) -> dict:
+    """One video about several books: {"books": [ids in order], "title",
+    "voice", "per_book", "layout", "motion", "table"}."""
+    from . import lists
+
+    voice_name = str(payload.get("voice", ""))
+    if voice_name == "recording":
+        raise ValueError("Book lists are read by a voice; your own recording is for one book at a time.")
+    lists.check([str(b) for b in payload.get("books") or []], int(payload.get("per_book", 20)))
+    _emit({"progress": "Loading the voice"})
+    voice = make_voice(voice_name, "en")
+    result = lists.make_list_video([str(b) for b in payload["books"]], str(payload.get("title", "")), voice,
+                                   int(payload.get("per_book", 20)), str(payload.get("layout", "cover")),
+                                   str(payload.get("motion", "gentle")), _table_options(json.dumps(payload.get("table") or {})),
+                                   on_progress=lambda s: _emit({"progress": s}))
+    return {"video": str(result.video), "seconds": round(result.seconds, 1), "warnings": result.warnings, "texts": result.texts}
+
+
+def cmd_author_from_pictures(payload: dict) -> dict:
+    from . import authors
+
+    name = authors.from_pictures([Path(str(x)) for x in payload.get("paths") or []])
+    return {"author": name, "note": "Author read from the cover. Check the spelling." if name else ""}
+
+
 def main(argv: list[str]) -> int:
     def stdin_json() -> dict:
         return json.loads(sys.stdin.read() or "{}")
@@ -596,6 +694,14 @@ def main(argv: list[str]) -> int:
             data = cmd_list()
         elif cmd == "add":
             data = cmd_add(stdin_json())
+        elif cmd == "render-list":
+            data = cmd_render_list(stdin_json())
+        elif cmd == "price-check-due":
+            data = cmd_price_check_due()
+        elif cmd == "store-prices":
+            data = cmd_store_prices(stdin_json())
+        elif cmd == "author-from-pictures":
+            data = cmd_author_from_pictures(stdin_json())
         elif cmd == "store-prepare":
             data = cmd_store_prepare(stdin_json())
         elif cmd == "title-check":

@@ -1,5 +1,5 @@
-"""What goes with a video when it is posted: TikTok's caption, YouTube's
-title and description. Built from the book's own details with a template
+"""What goes with a video when it is posted: TikTok's and Instagram's
+captions, YouTube's title and description. Built from the book's own details with a template
 from Settings. Nothing here invents facts about the book: the title, author,
 link and the blurb's opening sentence are used exactly as stored.
 
@@ -17,13 +17,15 @@ from . import paths
 from .book import Book, load_book
 from .script import split_sentences
 
-SITES = ("tiktok", "youtube")
+SITES = ("tiktok", "youtube", "instagram")
 DEFAULT_TEMPLATE = "{title} {by} {author}\n\n{hook}\n\nFind it at {link}\n\n{tags}"
 DEFAULT_TAGS = "#books #booktok #reading #amibookstore"
 PLACEHOLDERS = ("{title}", "{by}", "{author}", "{hook}", "{link}", "{tags}")
 
 TIKTOK_MAX = 2200       # TikTok's caption limit (kept to the older, stricter one)
 YT_TITLE_MAX = 100      # YouTube's title limit
+IG_MAX = 2200           # Instagram's caption limit
+IG_MAX_TAGS = 30        # Instagram refuses a caption with more hashtags
 YT_DESC_MAX = 5000      # YouTube's description limit
 HOOK_MAX = 220
 
@@ -80,6 +82,7 @@ def texts(book: Book, template: str = "", tags: str = "") -> dict:
     yt_title = values["title"] + (f" {values['by']} {values['author']}" if values["author"] else "")
     return {
         "tiktok": {"caption": _clip(fill(template, values), TIKTOK_MAX)},
+        "instagram": {"caption": _clip(fill(template, {**values, "tags": " ".join(tags.split()[:IG_MAX_TAGS])}), IG_MAX)},
         "youtube": {
             "title": _clip(no_angles(yt_title), YT_TITLE_MAX),
             "description": _clip(no_angles(fill(template, {**values, "tags": (tags + " #Shorts").strip()})), YT_DESC_MAX),

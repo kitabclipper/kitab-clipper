@@ -102,6 +102,9 @@ class Book:
     # The price said in the outro, as "$7.00": read from the store page when
     # the book is added there, or typed in Edit details. Empty means none.
     price: str = ""
+    # When the book is on sale: the price before the sale ("$10.00"), shown
+    # struck through beside `price` in the outro. Empty when not on sale.
+    was_price: str = ""
     # Set only on the copy used to make a video in the book's own language
     # (from its own text, no translation). Never saved.
     native: bool = field(default=False, compare=False)
@@ -210,6 +213,43 @@ def normalize_price(text: str) -> str:
     return f"${float(number):.2f}"
 
 
+def sale_price_before(price: str, was: str, strict: bool = True) -> str:
+    """The price before a sale, as "$10.00", or "" when there is no sale.
+
+    Only a price higher than the price now is a sale. A typed one that is
+    not higher is refused (`strict`); one left over from an old sale after
+    the price changed is simply dropped.
+    """
+    was = normalize_price(was)
+    if not was:
+        return ""
+    now = normalize_price(price)
+    if not now:
+        if strict:
+            raise ValueError("Type the price now as well as the price before the sale.")
+        return ""
+    if float(was[1:]) <= float(now[1:]):
+        if strict:
+            raise ValueError("The price before the sale must be higher than the price now.")
+        return ""
+    return was
+
+
+def set_store_prices(book_id: str, price: str, was: str) -> tuple[Book, bool]:
+    """The price (and sale) the store shows now, from a price check.
+    Returns the book and whether anything changed. Never touches anything else."""
+    book = load_book(book_id, check_cover=False)
+    price = normalize_price(price)
+    was = sale_price_before(price, was, strict=False)
+    if not price or (price, was) == (book.price, book.was_price):
+        return book, False
+    entry = {"at": _now(), "change": "price from the store", "old": book.price, "new": price}
+    if was or book.was_price:
+        entry["was_old"], entry["was_new"] = book.was_price, was
+    book = replace(book, price=price, was_price=was, history=book.history + (entry,))
+    return save_book(book), True
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -258,11 +298,14 @@ def add_book(
     origin: dict | None = None,
     pictures: list[tuple[Path, str]] | None = None,
     price: str = "",
+    was_price: str = "",
 ) -> Book:
     """Copy the cover (and any other pictures of the book, with where each
     came from) into the library byte for byte and write book.json."""
-    if not title.value.strip() or not author.value.strip() or not blurb.value.strip():
-        raise ValueError("Title, author and blurb are required.")
+    # The author may be left blank when it is not known: the video then reads
+    # the title alone.
+    if not title.value.strip() or not blurb.value.strip():
+        raise ValueError("Title and blurb are required.")
     if language not in LANGUAGES:
         raise ValueError(f"Unsupported language {language!r}")
     if not cover_source.is_file():
@@ -293,6 +336,7 @@ def add_book(
         history=({"at": _now(), "change": "added", **(origin or {})},),
         pictures=tuple(own),
         price=normalize_price(price),
+        was_price=sale_price_before(price, was_price),
     )
     return save_book(book)
 
@@ -323,7 +367,7 @@ def update_book(
         old: Sourced = getattr(book, name)
         if new == old.value:
             continue
-        if name in ("title", "author", "blurb") and not new:
+        if name in ("title", "blurb") and not new:
             raise ValueError(f"{name.capitalize()} cannot be empty.")
         note = notes.get(name) or ("edited by hand" if old.source != "manual" else old.note)
         updates[name] = Sourced(new, "manual", note)
@@ -357,6 +401,12 @@ def update_book(
         if price != book.price:
             updates["price"] = price
             history.append({"at": at, "change": "edited", "field": "price", "old": book.price, "new": price})
+    if "price" in changes or "was_price" in changes:
+        price = updates.get("price", book.price)
+        was = sale_price_before(price, changes.get("was_price", book.was_price), strict="was_price" in changes)
+        if was != book.was_price:
+            updates["was_price"] = was
+            history.append({"at": at, "change": "edited", "field": "price before the sale", "old": book.was_price, "new": was})
 
     if pictures is not None:
         kept = _set_pictures(book, pictures)

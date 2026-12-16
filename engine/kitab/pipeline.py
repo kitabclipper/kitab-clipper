@@ -93,6 +93,7 @@ def make_video(
     opening: str | None = None,  # the bookcase opening: None (off), "drawn" or "ai" (an AI bookcase picture)
     shelves_style: str = "drawn",  # the library behind On a table: "drawn" or "ai"
     table_options: dict | None = None,  # On a table: {"thickness", "low", "light"} (see tabletop.Options)
+    work_dir: Path | None = None,  # where to make it (a book list keeps its clips apart from the book's own videos)
 ) -> Result:
     from . import outro as outro_mod
     from .render import MOTION
@@ -106,7 +107,7 @@ def make_video(
     if native:
         book = book.in_own_language()
     suffix = f"-{book.language}" if native else ""
-    work = paths.RENDERS / book_id / f"{length_tag(length_seconds)}{suffix}"
+    work = work_dir or paths.RENDERS / book_id / f"{length_tag(length_seconds)}{suffix}"
     note = (outro or {}).get("note", "").strip()
     if outro is not None and not book.link and not note and not book.price:
         outro = None  # nothing to show: no store link and no outro text
@@ -121,7 +122,7 @@ def make_video(
         outro_len = outro_mod.MIN_SECONDS if outro is not None else 0.0
     elif outro is not None:
         on_progress("Recording the outro")
-        lines = outro_mod.spoken_lines(book.link, note, bool(outro.get("speak_note")), book.price)
+        lines = outro_mod.spoken_lines(book.link, note, bool(outro.get("speak_note")), book.price, book.was_price)
         if lines:
             outro_audio = voice.speak(lines, work / "outro.wav")
         spoken = outro_audio.duration if outro_audio else 0.0
@@ -161,7 +162,7 @@ def make_video(
     else:
         main_len = narration.duration + outro_mod.GAP_BEFORE
         video_len = min(main_len + outro_len, float(length_seconds))
-        events += outro_mod.events(main_len, video_len, book.link, note, book.price)
+        events += outro_mod.events(main_len, video_len, book.link, note, book.price, book.was_price)
         sound = _join_audio(narration.wav, outro_audio.wav if outro_audio else None, main_len + 0.15, work / "soundtrack.wav")
     ass = write_ass(events, work / "captions.ass")
 
@@ -184,7 +185,10 @@ def make_video(
         # shows the front cover, so the book's pictures start one scene later.
         first = 1 if layout == "behind" else 0
         own_at = list(range(first, len(stock_segments)))
-        own = book.picture_paths(verify=True)[: len(own_at)]
+        # "Front and back only" keeps the store's other pictures (inside
+        # pages and the like) out: just the back cover, then stock.
+        only_covers = (table_options or {}).get("book_pictures") == "covers"
+        own = book.picture_paths(verify=True)[: 1 if only_covers else len(own_at)][: len(own_at)]
         own_at = set(own_at[: len(own)])
         rest = [seg for k, seg in enumerate(stock_segments) if k not in own_at]
         if rest:

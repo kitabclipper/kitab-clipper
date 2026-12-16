@@ -137,8 +137,8 @@ def build_events(book: Book, narration: Narration) -> list[Event]:
                 card_end,
                 "Title",
                 _in_font(_safe(book.narration_title().value), language)
-                + "\\N{\\rByline}"
-                + _in_font(f"{by_word(language)} {_safe(book.author.value)}", language),
+                + ("\\N{\\rByline}" + _in_font(f"{by_word(language)} {_safe(book.author.value)}", language)
+                   if book.author.value.strip() else ""),
             )
         )
 
@@ -169,7 +169,7 @@ def check_matches_script(book: Book, spoken: list[str], narration: Narration) ->
 
     norm = lambda s: re.sub(r"\W+", "", s.lower())
     title_line = norm(spoken[0])
-    if norm(book.spoken_title()) not in title_line or norm(book.author.value) not in title_line:
+    if norm(book.spoken_title()) not in title_line or (book.author.value.strip() and norm(book.author.value) not in title_line):
         raise CaptionMismatch("title card does not match the spoken title line")
 
 

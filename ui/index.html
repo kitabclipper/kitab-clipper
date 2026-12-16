@@ -29,9 +29,89 @@
     <button type="button" class="btn" id="undo-btn">Undo</button>
   </div>
 
-  <div class="layout">
+  <div class="tabs" role="tablist" aria-label="What to make">
+    <button type="button" class="tab" role="tab" id="tab-books" aria-selected="true" aria-controls="books-panel">One book</button>
+    <button type="button" class="tab" role="tab" id="tab-lists" aria-selected="false" aria-controls="lists-panel" tabindex="-1">Book lists</button>
+  </div>
+
+  <section class="lists" id="lists-panel" role="tabpanel" aria-labelledby="tab-lists" hidden>
+    <div class="lists-grid">
+      <div class="lists-pick">
+        <h2 class="section-label" id="list-pick-heading">Books</h2>
+        <p class="fine-print">Tick 2 to 5 books. They're read in the order you tick them.</p>
+        <p class="muted" id="list-pick-empty" hidden>Add books under One book first.</p>
+        <ul class="list-pick" id="list-pick" aria-labelledby="list-pick-heading"></ul>
+      </div>
+
+      <div class="lists-setup">
+        <h2 class="section-label">Make a list video</h2>
+        <label class="field"><span>Title <em>(read out first)</em></span><input id="list-title" maxlength="80" autocomplete="off" aria-describedby="list-title-note"></label>
+        <p class="fine-print layout-note" id="list-title-note">Like “3 books on prayer”. Left empty, it says how many books there are.</p>
+
+        <h3 class="col-label" id="list-order-heading">In this order</h3>
+        <p class="fine-print" id="list-order-empty">No books chosen yet.</p>
+        <ol class="list-order" id="list-order" aria-labelledby="list-order-heading"></ol>
+
+        <fieldset class="lengths">
+          <legend>Seconds for each book</legend>
+          <label><input type="radio" name="list-per" value="20"><span>20</span></label>
+          <label><input type="radio" name="list-per" value="30" checked><span>30</span></label>
+          <label><input type="radio" name="list-per" value="45"><span>45</span></label>
+        </fieldset>
+        <fieldset class="lengths">
+          <legend>Pictures</legend>
+          <label><input type="radio" name="list-layout" value="cover" checked><span>Cover only</span></label>
+          <label><input type="radio" name="list-layout" value="scenes"><span>Full scenes</span></label>
+          <label><input type="radio" name="list-layout" value="table"><span>On a table</span></label>
+        </fieldset>
+        <fieldset class="lengths">
+          <legend>Movement</legend>
+          <label><input type="radio" name="list-motion" value="off"><span>Still</span></label>
+          <label><input type="radio" name="list-motion" value="gentle" checked><span>Gentle</span></label>
+          <label><input type="radio" name="list-motion" value="strong"><span>Strong</span></label>
+          <label><input type="radio" name="list-motion" value="fast"><span>Fast</span></label>
+        </fieldset>
+        <div class="field">
+          <label for="list-voice">Voice</label>
+          <select id="list-voice" disabled><option>Loading voices…</option></select>
+        </div>
+        <p class="fine-print" id="list-estimate">Starts with the title read over all the covers, then each book's title and the start of its blurb, and ends with every cover, its price and where to find them.</p>
+        <button type="button" class="btn btn-primary btn-wide" id="list-render" disabled>Make list video</button>
+        <p class="progress" id="list-progress" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <section class="result" id="list-result" hidden aria-labelledby="list-result-heading">
+      <h3 id="list-result-heading" class="section-label">List video</h3>
+      <div class="player-frame"><video id="list-player" controls preload="metadata"></video></div>
+      <ul class="warnings" id="list-warnings" hidden></ul>
+      <div class="result-actions">
+        <p class="fine-print" id="list-meta"></p>
+        <button type="button" class="btn" id="list-reveal">Show in folder</button>
+      </div>
+      <div class="post-panel" aria-labelledby="list-post-heading">
+        <h4 id="list-post-heading" class="col-label">Post it</h4>
+        <p class="fine-print">Opens the site's upload page in a window here, puts the video and words in, and leaves the last press to you.</p>
+        <label class="field post-text"><span>Caption <em>(TikTok and Instagram)</em></span><textarea rows="8" id="list-caption" spellcheck="true"></textarea></label>
+        <label class="field post-text"><span>YouTube title</span><input id="list-yt-title" maxlength="100"></label>
+        <label class="field post-text"><span>YouTube description</span><textarea rows="6" id="list-yt-description" spellcheck="true"></textarea></label>
+        <div class="list-post-buttons">
+          <button type="button" class="btn btn-primary list-post-btn" data-site="tiktok">Post to TikTok</button>
+          <button type="button" class="btn btn-primary list-post-btn" data-site="instagram">Post to Instagram Reels</button>
+          <button type="button" class="btn btn-primary list-post-btn" data-site="youtube">Post to YouTube</button>
+        </div>
+        <p class="post-status" id="list-post-status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+  </section>
+
+  <div class="layout" id="books-panel" role="tabpanel" aria-labelledby="tab-books">
     <nav class="library" aria-labelledby="library-heading">
-      <h2 id="library-heading" class="section-label">Library</h2>
+      <div class="library-head">
+        <h2 id="library-heading" class="section-label">Library</h2>
+        <button type="button" class="btn btn-quiet btn-small" id="check-prices" aria-describedby="prices-status">Check prices</button>
+      </div>
+      <p class="fine-print prices-status" id="prices-status" role="status" aria-live="polite"></p>
       <p class="muted" id="library-status" role="status">Loading your books…</p>
       <ul class="book-list" id="book-list"></ul>
     </nav>
@@ -129,12 +209,12 @@
 
             <fieldset class="lengths">
               <legend>Length</legend>
-              <label><input type="radio" name="length" value="30" checked><span>30 seconds</span></label>
+              <label><input type="radio" name="length" value="30"><span>30 seconds</span></label>
               <label><input type="radio" name="length" value="45"><span>45 seconds</span></label>
               <label><input type="radio" name="length" value="60"><span>60 seconds</span></label>
-              <label><input type="radio" name="length" value="180"><span>Full blurb</span></label>
+              <label><input type="radio" name="length" value="180" checked><span>Full blurb</span></label>
             </fieldset>
-            <p class="fine-print layout-note" id="length-note" hidden>The whole blurb, with nothing left out: the video is as long as the book needs, up to 3 minutes (the longest a YouTube Short can be). Longer videos take longer to make.</p>
+            <p class="fine-print layout-note" id="length-note">The whole blurb, with nothing left out: the video is as long as the book needs, up to 3 minutes (the longest a YouTube Short can be). Longer videos take longer to make.</p>
 
             <fieldset class="lengths layouts" aria-describedby="layout-note">
               <legend>Pictures</legend>
@@ -145,6 +225,13 @@
               <label><input type="radio" name="layout" value="table"><span>On a table</span></label>
             </fieldset>
             <p class="fine-print layout-note" id="layout-note"></p>
+
+            <fieldset class="lengths" id="book-pictures-options" aria-describedby="book-pictures-note">
+              <legend>The book's pictures</legend>
+              <label><input type="radio" name="book-pictures" value="all" checked><span>All from the store</span></label>
+              <label><input type="radio" name="book-pictures" value="covers"><span>Front and back only</span></label>
+            </fieldset>
+            <p class="fine-print layout-note" id="book-pictures-note">Front and back only leaves out the store's other pictures of the book, like inside pages. Stock pictures fill the rest.</p>
 
             <div id="table-options" hidden>
               <fieldset class="lengths thicknesses" aria-describedby="thickness-note">
@@ -214,7 +301,7 @@
               </div>
             </div>
 
-            <button type="button" class="btn btn-primary btn-wide" id="render-btn">Make 30-second video</button>
+            <button type="button" class="btn btn-primary btn-wide" id="render-btn">Make full-length video</button>
             <p class="progress" id="render-progress" role="status" aria-live="polite"></p>
           </section>
 
@@ -260,6 +347,18 @@
                 </label>
                 <button type="button" class="btn btn-quiet btn-small copy-btn" data-copy="caption" data-site="tiktok">Copy caption</button>
               </div>
+              <div class="post-site" data-site="instagram">
+                <div class="post-site-head">
+                  <button type="button" class="btn btn-primary post-btn" data-site="instagram">Post to Instagram Reels</button>
+                  <label class="check-field posted-check"><input type="checkbox" data-site="instagram"><span>Posted</span></label>
+                </div>
+                <p class="post-status" data-site="instagram" role="status" aria-live="polite"></p>
+                <label class="field post-text">
+                  <span>Caption</span>
+                  <textarea rows="6" data-field="caption" data-site="instagram" spellcheck="true"></textarea>
+                </label>
+                <button type="button" class="btn btn-quiet btn-small copy-btn" data-copy="caption" data-site="instagram">Copy caption</button>
+              </div>
               <div class="post-site" data-site="youtube">
                 <div class="post-site-head">
                   <button type="button" class="btn btn-primary post-btn" data-site="youtube">Post to YouTube</button>
@@ -296,9 +395,17 @@
         <p id="guide-text"></p>
         <button type="button" class="btn" id="guide-btn"></button>
       </div>
-      <label class="field"><span>Author</span><input name="author" required autocomplete="off"></label>
+      <label class="field"><span>Author <em>(leave blank if unknown)</em></span><input name="author" autocomplete="off" aria-describedby="author-read-status"></label>
+      <div class="author-read">
+        <button type="button" class="btn btn-quiet btn-small" id="author-read-btn">Read the author from the cover</button>
+        <p class="fine-print" id="author-read-status" role="status" aria-live="polite"></p>
+      </div>
       <label class="field field-short"><span>Pages <em>(optional)</em></span><input name="pages" inputmode="numeric" pattern="[0-9]*" autocomplete="off"></label>
-      <label class="field field-short" id="price-field"><span>Price <em>(said in the outro)</em></span><input name="price" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="$7.00"></label>
+      <div class="price-row" id="price-field">
+        <label class="field field-short"><span>Price <em>(said in the outro)</em></span><input name="price" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="$7.00"></label>
+        <label class="field field-short"><span>Before the sale <em>(only if on sale)</em></span><input name="was_price" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="$10.00" aria-describedby="was-price-note"></label>
+      </div>
+      <p class="fine-print" id="was-price-note">On sale, the outro shows this price crossed out beside the price now. Check prices fills both in from the store.</p>
       <label class="field" id="link-field"><span>Store link <em>(shown in the outro)</em></span><input name="store_url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://amibookstore.us/products/…"></label>
 
       <label class="field field-short">

@@ -47,7 +47,7 @@ class Editing(LibraryTest):
     def test_required_fields_cannot_be_blanked(self):
         b = self.add()
         with self.assertRaises(ValueError):
-            update_book(b.book_id, {"author": "  "})
+            update_book(b.book_id, {"title": "  "})
 
     def test_new_cover_is_fingerprinted(self):
         b = self.add()

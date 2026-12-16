@@ -1,9 +1,11 @@
-//! Posting windows: TikTok's and YouTube's own upload pages inside the app.
+//! Posting windows: TikTok's, Instagram's and YouTube's own upload pages
+//! inside the app.
 //!
 //! You sign in on the site itself; Kitab Clipper never sees or stores a
 //! password. Once the upload page is ready, the app hands the video to the
-//! page's own file picker and fills in the caption (TikTok) or the title and
-//! description (YouTube). Posting, scheduling and every other choice stay on
+//! page's own file picker and fills in the caption (TikTok, Instagram) or the
+//! title and description (YouTube). On Instagram the app also presses Create,
+//! Post and Next for you, never Share. Posting, scheduling and every other choice stay on
 //! the site, and you press Post yourself.
 //!
 //! The pages get no access to the app: the windows have no permissions. The
@@ -31,9 +33,12 @@ struct Site {
     upload: &'static str,
 }
 
-const SITES: [Site; 2] = [
+const SITES: [Site; 3] = [
     Site { key: "tiktok", name: "TikTok", upload: "https://www.tiktok.com/tiktokstudio/upload?from=upload" },
     Site { key: "youtube", name: "YouTube", upload: "https://www.youtube.com/upload" },
+    // Instagram has no upload address: the app opens its Create box (a video
+    // posted there becomes a reel).
+    Site { key: "instagram", name: "Instagram", upload: "https://www.instagram.com/" },
 ];
 
 /// Finds the upload page's file picker, and the text boxes once the video
@@ -43,12 +48,27 @@ const PROBE: &str = r##"
   const site = "__SITE__";
   const okHost = site === "tiktok"
     ? /(^|\.)tiktok\.com$/.test(location.hostname)
-    : location.hostname === "studio.youtube.com";
+    : site === "instagram"
+      ? /(^|\.)instagram\.com$/.test(location.hostname) && !/\/accounts\//.test(location.pathname)
+        && !document.querySelector('input[name="password"]')
+      : location.hostname === "studio.youtube.com";
   const docs = [document];
   for (const f of document.querySelectorAll("iframe")) { try { if (f.contentDocument) docs.push(f.contentDocument); } catch {} }
   const inputs = docs.flatMap((d) => [...d.querySelectorAll('input[type="file"]')]);
   const file = inputs.find((i) => /video|mp4/i.test(i.accept || "")) ?? (site === "youtube" ? inputs[0] : undefined);
-  return JSON.stringify({ okHost, file: !!file, signIn: /login|signin|accounts\.google/i.test(location.href) });
+  // Instagram: open the Create box (Create, then Post) when signed in. Only
+  // a few tries, so a changed page is left for the person.
+  let opening = false;
+  if (site === "instagram" && okHost && !file && (window.__kcTries = (window.__kcTries ?? 0) + 1) <= 6) {
+    const clickable = (el) => el?.closest('a, button, [role="button"], [role="link"], [role="menuitem"]');
+    const create = clickable(document.querySelector('svg[aria-label="New post"], svg[aria-label="Create"]'));
+    const post = [...document.querySelectorAll('a, [role="link"], [role="menuitem"], [role="button"]')]
+      .find((e) => e.querySelector('svg[aria-label="Post"]') || /^\s*Post\s*$/.test(e.textContent));
+    const pick = [...document.querySelectorAll('[role="dialog"] button')].find((b) => /select from computer/i.test(b.textContent));
+    if (post) { post.click(); opening = true; }
+    else if (create && !pick) { create.click(); opening = true; }
+  }
+  return JSON.stringify({ okHost, file: !!file, opening, tries: window.__kcTries ?? 0, signIn: /login|signin|accounts\.google/i.test(location.href) });
 })()
 "##;
 
@@ -114,6 +134,20 @@ const FILL: &str = r##"
       if (!box) return JSON.stringify({ ready: false });
       return JSON.stringify({ ready: true, caption: put(box, texts.caption) });
     }
+    if (site === "instagram") {
+      const box = document.querySelector('[role="dialog"] [contenteditable="true"][aria-label*="caption" i]')
+        ?? document.querySelector('[role="dialog"] [contenteditable="true"]');
+      if (box) return JSON.stringify({ ready: true, caption: put(box, texts.caption) });
+      // Before the caption box: "Video posts are now shared as reels" (OK),
+      // then the crop and edit steps (Next). Never Share.
+      const buttons = [...document.querySelectorAll('[role="dialog"] button, [role="dialog"] [role="button"]')];
+      const press = (re) => { const b = buttons.find((x) => re.test(x.textContent.trim())); if (b) b.click(); return !!b; };
+      const now = Date.now();
+      if (now - (window.__kcLastPress ?? 0) > 2500) {
+        if (press(/^OK$/) || press(/^Next$/)) window.__kcLastPress = now;
+      }
+      return JSON.stringify({ ready: false });
+    }
     const title = document.querySelector("#title-textarea #textbox");
     const description = document.querySelector("#description-textarea #textbox");
     if (!title || !description) return JSON.stringify({ ready: false });
@@ -168,6 +202,7 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
     let sub = |js: &str| js.replace("__SITE__", site.key);
     let started = Instant::now();
     let mut said_sign_in = false;
+    let mut said_open = false;
 
     // 1. Wait for the upload page (you may need to sign in first).
     loop {
@@ -181,6 +216,10 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
         }
         match eval_json(&window, sub(PROBE)) {
             Some(p) if p["okHost"] == true && p["file"] == true => break,
+            Some(p) if site.key == "instagram" && p["okHost"] == true && p["tries"].as_u64().unwrap_or(0) > 6 && !said_open => {
+                status(&app, site, "waiting", "In the Instagram window, press Create, then Post. The video goes in as soon as Instagram asks for it.");
+                said_open = true;
+            }
             _ => {
                 if !said_sign_in {
                     status(&app, site, "waiting", &format!("Sign in to {} in the new window if it asks. The video goes in as soon as the upload page opens.", site.name));
@@ -233,12 +272,13 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
         if let Some(r) = eval_json(&window, fill.clone()) {
             if r["ready"] == true {
                 let all = match site.key {
-                    "tiktok" => r["caption"] == true,
+                    "tiktok" | "instagram" => r["caption"] == true,
                     _ => r["title"] == true && r["description"] == true,
                 };
                 if all {
-                    let what = if site.key == "tiktok" { "caption" } else { "title and description" };
-                    return status(&app, site, "done", &format!("The video and {what} are in. Check them in the {} window, choose who can see it or schedule it there, then press Post yourself.", site.name));
+                    let what = if site.key == "youtube" { "title and description" } else { "caption" };
+                    let button = if site.key == "instagram" { "Share" } else { "Post" };
+                    return status(&app, site, "done", &format!("The video and {what} are in. Check them in the {} window, choose who can see it or schedule it there, then press {button} yourself.", site.name));
                 }
             }
         }

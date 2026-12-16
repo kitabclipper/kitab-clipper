@@ -185,10 +185,15 @@ def prepare(capture: dict) -> dict:
     if language_name and not code:
         notes.append(f"The store says the language is {language_name}, which Kitab Clipper cannot translate yet. Pick the closest one, or English if the description is in English.")
 
-    author = str(capture.get("author", "")).strip()
+    pictures, failed = download_all(images)
+    from . import authors
+
+    author, author_note = authors.find(capture, [Path(p["path"]) for p in pictures])
     if not author:
-        notes.append("The store does not list an author for this book. Type it before adding.")
-    elif any(c.isalpha() and not ("LATIN" in __import__("unicodedata").name(c, "")) for c in author):
+        notes.append("No author was found on the store page or the covers, so it is left blank. The video then reads the title alone. Type one in if you know it.")
+    elif author_note:
+        notes.append(author_note)
+    if author and any(c.isalpha() and not ("LATIN" in __import__("unicodedata").name(c, "")) for c in author):
         # The narration voice is English and cannot read other scripts.
         notes.append("The store gives the author in its original script. Rewrite it in English letters so the voice can say it.")
     pages = str(capture.get("pages", "")).strip()
@@ -198,6 +203,14 @@ def prepare(capture: dict) -> dict:
         price = normalize_price(str(capture.get("price", "")))
     except ValueError:
         price = ""
+    from .book import sale_price_before
+
+    try:
+        was_price = sale_price_before(price, str(capture.get("was_price", "")), strict=False)
+    except ValueError:
+        was_price = ""
+    if was_price:
+        notes.append(f"On sale: {price}, down from {was_price}. The outro shows both.")
     if not price:
         notes.append("The store page shows no price, so the outro will not say one. Type it under Price to add it.")
     isbn = str(capture.get("isbn", "")).strip()
@@ -206,7 +219,6 @@ def prepare(capture: dict) -> dict:
     if twin:
         notes.insert(0, f"Already in your library as “{twin}”. Adding it again makes a second copy.")
 
-    pictures, failed = download_all(images)
     if failed:
         notes.append(f"{failed} of the store's {len(images)} pictures could not be downloaded and are left out.")
 
@@ -221,6 +233,7 @@ def prepare(capture: dict) -> dict:
         "store_language": language_name,
         "isbn": isbn,
         "price": price,
+        "was_price": was_price,
         "cover": pictures[0]["path"],
         "pictures": pictures,
         "notes": notes,

@@ -75,16 +75,18 @@ def spoken_price(price: str) -> str:
     return words
 
 
-def spoken_lines(link: str, note: str, speak_note: bool, price: str = "") -> list[str]:
+def spoken_lines(link: str, note: str, speak_note: bool, price: str = "", was: str = "") -> list[str]:
     lines = []
     site = spoken_site(link) if link else ""
     said_price = spoken_price(price)
+    # On sale: "On sale for 7 dollars, down from 10 dollars, at ...".
+    offer = f"On sale for {said_price}, down from {spoken_price(was)}," if said_price and was else f"Available for {said_price}"
     if site and said_price:
-        lines.append(f"Available for {said_price} at {site}.")
+        lines.append(f"{offer} at {site}.")
     elif site:
         lines.append(f"Available at {site}.")
     elif said_price:
-        lines.append(f"Available for {said_price}.")
+        lines.append(f"{offer.rstrip(',')}.")
     if note.strip() and speak_note:
         lines.append(note.strip())
     return lines
@@ -145,7 +147,15 @@ def _enter(x: int, y: int, delay: float) -> str:
             f"\\fade(255,0,0,{ms},{ms + FADE_MS},999999,999999)")
 
 
-def events(start: float, end: float, link: str, note: str, price: str = "") -> list:
+def shown_price(price: str, was: str = "") -> str:
+    """The price as the outro shows it. On sale, the old price comes first,
+    struck through and dimmed: "$10.00 $7.00" with "$10.00" crossed out."""
+    if price and was:
+        return f"{{\\s1\\alpha&H70&}}{was}{{\\s0\\alpha&H00&}} {price}"
+    return price
+
+
+def events(start: float, end: float, link: str, note: str, price: str = "", was: str = "") -> list:
     """Caption events drawing the outro's words, positioned on the screen."""
     from .captions import Event
 
@@ -167,7 +177,7 @@ def events(start: float, end: float, link: str, note: str, price: str = "") -> l
     y = LABEL_Y
     if link:
         site, rest = split_link(link)
-        add("OutroLabel", y, f"GET IT FOR {price} AT" if price else "GET IT AT")
+        add("OutroLabel", y, f"GET IT FOR {shown_price(price, was)} AT" if price else "GET IT AT")
         # Long site names get a smaller size so they stay on one line.
         size = min(SITE_SIZE, int(SITE_SIZE * 17 / max(17, len(site))))
         add("OutroSite", SITE_Y, _ass(site), f"\\fs{size}")
@@ -183,7 +193,7 @@ def events(start: float, end: float, link: str, note: str, price: str = "") -> l
                 y += step_y
         y += 34
     elif price:
-        add("OutroLabel", y, f"GET IT FOR {price}")
+        add("OutroLabel", y, f"GET IT FOR {shown_price(price, was)}")
         y += 60
     if note.strip():
         add("OutroNote", y, _ass(note.strip()), "\\q0")

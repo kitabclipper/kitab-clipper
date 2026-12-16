@@ -593,3 +593,43 @@ fieldset.field > legend, .blurb-head label { font-weight: 600; font-size: 13px; 
 
 /* The uninstall confirm sits beside "Keep it", not pushed apart. */
 .update-actions .btn-danger { margin-right: 0; }
+
+/* Library header with the price check */
+.library-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.prices-status:empty { display: none; }
+.prices-status { margin: 4px 0 10px; }
+
+/* Add / edit form: price now and before the sale side by side */
+.price-row { display: flex; flex-wrap: wrap; gap: 0 16px; }
+#was-price-note { margin-top: -6px; }
+.author-read { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: -6px 0 12px; }
+.author-read p { margin: 0; }
+
+/* ---------- Tabs: One book / Book lists ---------- */
+.tabs { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--rule); background: var(--surface); }
+.tab {
+  min-height: 44px; padding: 0 16px; border: 0; border-bottom: 3px solid transparent; background: none;
+  color: var(--ink-soft); font: 600 15px/1 var(--sans); cursor: pointer;
+}
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--primary); }
+.tab:hover { color: var(--ink); }
+.tab:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
+.layout[hidden], .lists[hidden] { display: none; }
+
+/* ---------- Book lists ---------- */
+.lists { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
+.lists-grid { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(300px, 420px); gap: 32px; align-items: start; max-width: 1100px; }
+.list-pick { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.list-pick label { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); cursor: pointer; }
+.list-pick label:has(input:checked) { border-color: var(--primary); }
+.list-pick input:disabled + img { opacity: 0.5; }
+.list-pick img { width: 36px; height: 52px; object-fit: contain; }
+.list-pick .t { font-weight: 600; display: block; }
+.list-pick .a { color: var(--ink-soft); font-size: 13px; display: block; }
+.list-order { margin: 6px 0 16px; padding-left: 22px; }
+.list-order li { display: flex; align-items: center; gap: 6px; padding: 4px 0; }
+.list-order li span { flex: 1; min-width: 0; }
+.list-order .btn-small { min-width: 36px; }
+.lists .result { max-width: 1100px; margin-top: 28px; }
+.list-post-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 6px; }
+@media (max-width: 760px) { .lists-grid { grid-template-columns: 1fr; } }

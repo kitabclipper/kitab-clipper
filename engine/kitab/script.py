@@ -135,7 +135,11 @@ def by_word(language: str) -> str:
 
 def build_intro(book: Book) -> tuple[str, ...]:
     title_line, pages_line = INTRO.get(book.video_language, INTRO["en"])
-    lines = [title_line.format(title=book.spoken_title(), author=book.author.value)]
+    if book.author.value.strip():
+        lines = [title_line.format(title=book.spoken_title(), author=book.author.value)]
+    else:
+        # No author known: just the title, ended the language's way.
+        lines = [f"{book.spoken_title()}{title_line[-1]}"]
     if book.pages.value.strip():
         lines.append(pages_line.format(n=book.pages.value.strip()))
     return tuple(lines)
@@ -163,8 +167,9 @@ def trim_to_budget(sentences: list[str], max_words: int) -> list[str]:
 
 
 def build_script(book: Book, length_seconds: int, words_per_second: float = WORDS_PER_SECOND, reserve: float = 0.0) -> Script:
-    if length_seconds not in LENGTHS:
-        raise ValueError(f"length must be one of {LENGTHS}")
+    # The app offers LENGTHS for one book; a book list makes shorter clips.
+    if not 10 <= length_seconds <= LENGTHS[-1]:
+        raise ValueError(f"length must be between 10 and {LENGTHS[-1]} seconds")
 
     intro = build_intro(book)
     budget = int((length_seconds - TAIL_SECONDS - reserve) * words_per_second) - word_count(" ".join(intro))

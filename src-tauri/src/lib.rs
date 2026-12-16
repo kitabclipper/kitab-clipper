@@ -155,6 +155,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(store::PendingCapture::default())
+        .manage(store::PendingPrices::default())
         .manage(translate::PendingTranslation::default())
         .manage(post::PostJobs::default())
         .setup(|app| {
@@ -166,7 +167,7 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(root.join("stock"), true)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, run_update, can_uninstall, run_uninstall, store::open_store, post::open_post, translate::open_translate])
+        .invoke_handler(tauri::generate_handler![engine, run_update, can_uninstall, run_uninstall, store::open_store, store::check_prices, post::open_post, translate::open_translate])
         .run(tauri::generate_context!())
         .expect("error while running Kitab Clipper");
 }

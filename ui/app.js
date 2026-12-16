@@ -117,14 +117,19 @@ async function loadLibrary(selectId) {
   if (next) selectBook(next.book_id);
 }
 
+const POST_SITES = ["tiktok", "instagram", "youtube"];
+const SITE_NAMES = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube" };
+
 // "Posted to TikTok and YouTube" under a book in the library, from any length.
 function postedLine(book) {
   const sites = new Set((book.renders ?? []).flatMap((r) => r.posted ?? []));
-  const names = ["tiktok", "youtube"].filter((s) => sites.has(s)).map((s) => (s === "tiktok" ? "TikTok" : "YouTube"));
-  return names.length ? `Posted to ${names.join(" and ")}` : "";
+  const names = POST_SITES.filter((s) => sites.has(s)).map((s) => SITE_NAMES[s]);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return names.length ? `Posted to ${list}` : "";
 }
 
 function renderLibrary() {
+  renderListPick();
   const list = $("book-list");
   list.replaceChildren();
   for (const book of state.books) {
@@ -177,11 +182,13 @@ function selectBook(id) {
     ...own.map((p, i) => el("li", {}, el("img", { src: assetUrl(p.thumb ?? p.path), alt: `Picture ${i + 2} of the book`, loading: "lazy" }))),
   );
   $("book-title").textContent = book.title.value;
-  $("book-byline").textContent = `by ${book.author.value}`;
+  $("book-byline").textContent = book.author.value ? `by ${book.author.value}` : "Author unknown";
 
   const facts = $("book-facts");
   facts.replaceChildren();
   if (book.pages.value) facts.append(el("li", {}, el("strong", { textContent: `${book.pages.value} pages` })));
+  if (book.price && book.was_price) facts.append(el("li", {}, el("strong", { textContent: `On sale: ${book.price}, was ${book.was_price}` })));
+  else if (book.price) facts.append(el("li", { textContent: book.price }));
   const sources = new Set(["title", "author", "pages", "blurb"].map((f) => book[f].source));
   facts.append(el("li", { textContent: `Details ${[...sources].map((s) => SOURCE_LABEL[s] ?? s).join(", ")}` }));
 
@@ -878,6 +885,7 @@ $("render-btn").addEventListener("click", async () => {
 tauri.event.listen("engine-progress", (e) => {
   if (bookcaseState.busy) $("bookcase-status").textContent = `${e.payload}…`;
   else if (update.busy) $("update-status").textContent = `${e.payload}…`;
+  else if (listState.rendering) $("list-progress").textContent = `${e.payload}…`;
   else if (state.rendering) $("render-progress").textContent = `${e.payload}…`;
   else if ($("voices-dialog").open) $("voices-progress").textContent = `${e.payload}…`;
 });
@@ -901,11 +909,11 @@ async function loadPostTexts(force = false) {
   const key = `${book.book_id}:${videoLanguage()}`;
   if (!force && postBookId === key) return;
   postBookId = key;
-  for (const site of ["tiktok", "youtube"]) postStatus(site).textContent = "";
+  for (const site of POST_SITES) postStatus(site).textContent = "";
   try {
     const texts = await engine(["post-texts"], JSON.stringify({ book_id: book.book_id, native: nativeFlag() }));
     if (state.selected?.book_id !== book.book_id) return;
-    for (const site of ["tiktok", "youtube"]) for (const f of postFields(site)) f.value = texts[site][f.dataset.field] ?? "";
+    for (const site of POST_SITES) for (const f of postFields(site)) f.value = texts[site]?.[f.dataset.field] ?? "";
   } catch (err) {
     postStatus("tiktok").textContent = `The words for posting could not be made: ${err}`;
     postStatus("tiktok").classList.add("is-error");
@@ -928,11 +936,12 @@ for (const button of document.querySelectorAll(".post-btn")) {
     if (!video) return;
     const texts = Object.fromEntries([...postFields(site)].map((f) => [f.dataset.field, f.value.trim()]));
     if (Object.values(texts).some((t) => !t)) {
-      status.textContent = site === "tiktok" ? "Write a caption first." : "Write a title and description first.";
+      status.textContent = site === "youtube" ? "Write a title and description first." : "Write a caption first.";
       status.classList.add("is-error");
       return;
     }
     status.textContent = "Opening the upload page…";
+    listState.postingSites.delete(site);
     try {
       await invoke("open_post", { siteKey: site, video, texts });
     } catch (err) {
@@ -944,7 +953,7 @@ for (const button of document.querySelectorAll(".post-btn")) {
 
 tauri.event.listen("post-status", (e) => {
   const { site, step, message } = e.payload;
-  const status = postStatus(site);
+  const status = listState.postingSites.has(site) ? $("list-post-status") : postStatus(site);
   status.textContent = message;
   status.classList.toggle("is-error", step === "error" || step === "partial");
   status.classList.toggle("is-done", step === "done");
@@ -1302,6 +1311,9 @@ function openBookDialog(mode, book = null) {
   // Store books come with their link; a hand-added book gets one here.
   $("link-field").hidden = mode !== "edit";
   $("price-field").hidden = mode === "repair";
+  $("was-price-note").hidden = mode === "repair";
+  $("author-read-btn").hidden = mode === "repair";
+  $("author-read-status").textContent = "";
   $("cover-keep-btn").hidden = true;
   $("cover-pick-btn").textContent = mode === "add" ? "Choose cover image" : "Replace cover";
 
@@ -1333,6 +1345,7 @@ function openBookDialog(mode, book = null) {
     for (const name of ["title", "author", "pages", "blurb"]) form.elements[name].value = text(book[name]);
     form.elements.store_url.value = book.link ?? book.url ?? "";
     form.elements.price.value = book.price ?? "";
+    form.elements.was_price.value = book.was_price ?? "";
     form.elements.language.value = book.language ?? "en";
   }
   if (mode === "edit") {
@@ -1350,7 +1363,7 @@ function openBookDialog(mode, book = null) {
   if (mode !== "repair") {
     // An author in another script needs rewriting in English letters for the voice.
     const needsWork = (f) => !f.value.trim() || (f.name === "author" && /(?=\p{L})\P{Script=Latin}/u.test(f.value));
-    const first = ["title", "author", "blurb"].map((n) => form.elements[n]).find(needsWork);
+    const first = ["title", "author", "blurb"].map((n) => form.elements[n]).find((f) => f.name === "author" ? f.value.trim() && needsWork(f) : needsWork(f));
     (first ?? form.elements.title).focus();
   }
 }
@@ -1544,6 +1557,90 @@ $("ocr-file-btn").addEventListener("click", async () => {
   if (path) readBlurbFrom(path, $("ocr-file-btn"));
 });
 
+// ---------- Author from the cover ----------
+
+$("author-read-btn").addEventListener("click", async () => {
+  const btn = $("author-read-btn");
+  const status = $("author-read-status");
+  const { mode, book } = dialogState;
+  const cover = dialogState.cover ?? (mode === "edit" ? book?.cover_path : null);
+  const others = dialogState.pics.filter((p, i) => p.use && i !== dialogState.coverIdx).map((p) => p.path);
+  const paths = [cover, ...others].filter(Boolean).slice(0, 2);
+  if (!paths.length) {
+    status.textContent = "Choose the cover image first.";
+    return;
+  }
+  btn.disabled = true;
+  status.textContent = "Reading the cover…";
+  try {
+    const found = await engine(["author-from-pictures"], JSON.stringify({ paths }));
+    if (found.author) {
+      $("add-form").elements.author.value = found.author;
+      status.textContent = `Found “${found.author}” on the cover. Check the spelling.`;
+    } else {
+      status.textContent = "No author name could be read on the cover. Type it in.";
+    }
+  } catch (err) {
+    status.textContent = `The cover could not be read: ${err}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- Prices and sales from the store ----------
+
+let checkingPrices = false;
+
+async function checkPrices(quiet = false) {
+  if (checkingPrices) return;
+  const status = $("prices-status");
+  let due;
+  try {
+    due = await engine(["price-check-due"]);
+  } catch (err) {
+    if (!quiet) status.textContent = `Prices could not be checked: ${err}`;
+    return;
+  }
+  if (quiet && !due.due) return;
+  if (!due.handles.length) {
+    status.textContent = "No books from the store to check yet.";
+    return;
+  }
+  checkingPrices = true;
+  $("check-prices").disabled = true;
+  status.textContent = `Checking the store's prices for ${due.handles.length} book${due.handles.length === 1 ? "" : "s"}…`;
+  try {
+    await tauri.core.invoke("check_prices", { handles: due.handles });
+  } catch (err) {
+    checkingPrices = false;
+    $("check-prices").disabled = false;
+    status.textContent = `Prices could not be checked: ${err}`;
+  }
+}
+
+tauri.event.listen("store-prices", async (e) => {
+  const status = $("prices-status");
+  try {
+    const result = await engine(["store-prices"], JSON.stringify(e.payload));
+    const parts = [];
+    if (result.on_sale.length) {
+      parts.push(`On sale now: ${result.on_sale.map((b) => `${b.title} (${b.price}, was ${b.was})`).join("; ")}.`);
+    }
+    const changed = result.changed.filter((c) => !result.on_sale.some((b) => b.book_id === c.book_id));
+    if (changed.length) parts.push(`New price: ${changed.map((c) => `${c.title} ${c.old || "none"} to ${c.price}`).join("; ")}.`);
+    if (result.missing.length) parts.push(`${result.missing.length} no longer in the store.`);
+    status.textContent = parts.length ? parts.join(" ") : "Prices checked: no changes and no sales.";
+    if (result.changed.length) await loadLibrary(state.selected?.book_id);
+  } catch (err) {
+    status.textContent = `Prices could not be checked: ${err}`;
+  } finally {
+    checkingPrices = false;
+    $("check-prices").disabled = false;
+  }
+});
+
+$("check-prices").addEventListener("click", () => checkPrices(false));
+
 // ---------- Delete, with undo ----------
 
 let undoName = null;
@@ -1581,10 +1678,16 @@ $("undo-btn").addEventListener("click", async () => {
 
 function validateBook(payload, mode) {
   if (mode === "repair") return dialogState.cover ? null : "Choose the cover image first.";
-  const missing = ["title", "author", "blurb"].filter((k) => !payload[k]);
+  const missing = ["title", "blurb"].filter((k) => !payload[k]);
   if (mode === "add" && !dialogState.cover) missing.push("cover image");
   if (payload.pages && !/^\d+$/.test(payload.pages)) return "Pages must be a whole number, or left empty.";
   if (payload.price && !/^\$?\s*\d{1,5}(\.\d{1,2})?$/.test(payload.price.replace(/,/g, ""))) return "The price must be a number of dollars, like 7 or 12.50, or left empty.";
+  if (payload.was_price) {
+    const num = (t) => Number(t.replace(/[$,\s]/g, ""));
+    if (!/^\$?\s*\d{1,5}(\.\d{1,2})?$/.test(payload.was_price.replace(/,/g, ""))) return "The price before the sale must be a number of dollars, like 10, or left empty.";
+    if (!payload.price) return "Type the price now as well as the price before the sale.";
+    if (num(payload.was_price) <= num(payload.price)) return "The price before the sale must be higher than the price now. Leave it empty when the book isn't on sale.";
+  }
   return missing.length ? `Still needed: ${missing.join(", ")}.` : null;
 }
 
@@ -1594,7 +1697,10 @@ $("add-form").addEventListener("submit", async (e) => {
   const form = new FormData(e.target);
   const payload = Object.fromEntries(["title", "author", "pages", "blurb"].map((k) => [k, String(form.get(k) ?? "").trim()]));
   if (mode === "edit") payload.store_url = String(form.get("store_url") ?? "").trim();
-  if (mode !== "repair") payload.price = String(form.get("price") ?? "").trim();
+  if (mode !== "repair") {
+    payload.price = String(form.get("price") ?? "").trim();
+    payload.was_price = String(form.get("was_price") ?? "").trim();
+  }
   payload.language = $("language-select").value;
   if (dialogState.guideFrom) payload.guide_from = dialogState.guideFrom;
   if (dialogState.ocr) {
@@ -1706,6 +1812,8 @@ function updateLayoutNote() {
   }
   if (total === 0 && NEEDS_PICTURES.has(selectedLayout())) document.querySelector('input[name="layout"][value="cover"]').checked = true;
   $("table-options").hidden = !ON_TABLE.has(selectedLayout());
+  // Only the picture looks use the book's other pictures; the rest show the back cover alone.
+  $("book-pictures-options").hidden = $("book-pictures-note").hidden = !NEEDS_PICTURES.has(selectedLayout());
   // The background: behind the flat cover, or the room behind the table.
   const onTable = ON_TABLE.has(selectedLayout());
   $("background-still").textContent = onTable ? "Still shelves" : "Blurred cover";
@@ -1730,10 +1838,11 @@ function tableOptions() {
     low: $("table-low").checked,
     light: $("table-light").checked,
     background: document.querySelector('input[name="cover-background"]:checked').value,
+    book_pictures: document.querySelector('input[name="book-pictures"]:checked').value,
   };
 }
 
-for (const input of document.querySelectorAll('#table-options input, #background-options input')) {
+for (const input of document.querySelectorAll('#table-options input, #background-options input, #book-pictures-options input')) {
   input.addEventListener("change", () => localStorage.setItem("kc-table", JSON.stringify(tableOptions())));
 }
 
@@ -1750,6 +1859,8 @@ function restoreTableOptions() {
   $("table-light").checked = saved.light === true;
   const background = document.querySelector(`input[name="cover-background"][value="${saved.background}"]`);
   if (background) background.checked = true;
+  const own = document.querySelector(`input[name="book-pictures"][value="${saved.book_pictures}"]`);
+  if (own) own.checked = true;
 }
 
 async function loadPictures() {
@@ -2171,7 +2282,8 @@ function updateOutroNote() {
   const box = $("outro-check");
   let note;
   const price = book?.price ?? "";
-  const label = price ? `“Get it for ${price} at”` : "“Get it at”";
+  const sale = price && book?.was_price ? ` (on sale: ${book.was_price} crossed out beside ${price}, and read out as on sale)` : "";
+  const label = price ? `“Get it for ${price} at”${sale}` : "“Get it at”";
   const noPrice = price ? "" : " No price for this book yet: add one in Edit details and the outro says it.";
   if (!book) note = "";
   else if (book.link && text) note = `About 4 seconds: the cover, ${label} with the store link, and your line “${text}”.${noPrice}`;
@@ -2214,6 +2326,9 @@ loadPictures();
 loadSettings().then(() => {
   updateOutroNote();
   if (state.settings?.check_updates ?? true) checkForUpdates(true);
+  // Sales come and go: the store's prices are checked when the app opens,
+  // at most every 12 hours.
+  checkPrices(true);
 });
 
 // ---------- Updates ----------
@@ -2354,3 +2469,206 @@ $("uninstall-confirm").addEventListener("click", async () => {
     $("uninstall-confirm").disabled = false;
   }
 });
+
+
+// ---------- Tabs: One book / Book lists ----------
+
+const TABS = [["tab-books", "books-panel"], ["tab-lists", "lists-panel"]];
+
+function showTab(id, focus = false) {
+  for (const [tab, panel] of TABS) {
+    const on = tab === id;
+    $(tab).setAttribute("aria-selected", String(on));
+    $(tab).tabIndex = on ? 0 : -1;
+    $(panel).hidden = !on;
+  }
+  if (focus) $(id).focus();
+  if (id === "tab-lists") loadListVoices();
+}
+
+for (const [tab] of TABS) {
+  $(tab).addEventListener("click", () => showTab(tab));
+  $(tab).addEventListener("keydown", (e) => {
+    const i = TABS.findIndex(([t]) => t === tab);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    showTab(TABS[(next + TABS.length) % TABS.length][0], true);
+  });
+}
+
+// ---------- Book lists ----------
+
+const LIST_MIN = 2;
+const LIST_MAX = 5;
+const listState = { chosen: [], rendering: false, voicesLoaded: false, postingSites: new Set() };
+
+function listBooks() {
+  return state.books.filter((b) => !b.error);
+}
+
+function renderListPick() {
+  const books = listBooks();
+  listState.chosen = listState.chosen.filter((id) => books.some((b) => b.book_id === id));
+  $("list-pick-empty").hidden = books.length > 0;
+  $("list-pick").replaceChildren(...books.map((book) => {
+    const box = el("input", { type: "checkbox", checked: listState.chosen.includes(book.book_id) });
+    box.disabled = !box.checked && listState.chosen.length >= LIST_MAX;
+    box.addEventListener("change", () => {
+      if (box.checked) listState.chosen.push(book.book_id);
+      else listState.chosen = listState.chosen.filter((id) => id !== book.book_id);
+      renderListPick();
+    });
+    return el("li", {}, el("label", {}, box, el("img", { src: assetUrl(book.cover_path), alt: "" }),
+      el("span", {}, el("span", { className: "t", textContent: book.title.value }), el("span", { className: "a", textContent: book.author.value }))));
+  }));
+  renderListOrder();
+}
+
+function moveInList(i, by) {
+  const j = i + by;
+  if (j < 0 || j >= listState.chosen.length) return;
+  [listState.chosen[i], listState.chosen[j]] = [listState.chosen[j], listState.chosen[i]];
+  renderListOrder();
+  // Keep the keyboard on the same button after the row moves.
+  $("list-order").children[j]?.querySelector(by < 0 ? ".up" : ".down")?.focus();
+}
+
+function renderListOrder() {
+  const byId = Object.fromEntries(listBooks().map((b) => [b.book_id, b]));
+  const n = listState.chosen.length;
+  $("list-order-empty").hidden = n > 0;
+  $("list-order").replaceChildren(...listState.chosen.map((id, i) => {
+    const title = byId[id]?.title.value ?? id;
+    const up = el("button", { type: "button", className: "btn btn-quiet btn-small up", textContent: "↑", disabled: i === 0 });
+    up.setAttribute("aria-label", `Move ${title} up`);
+    up.addEventListener("click", () => moveInList(i, -1));
+    const down = el("button", { type: "button", className: "btn btn-quiet btn-small down", textContent: "↓", disabled: i === n - 1 });
+    down.setAttribute("aria-label", `Move ${title} down`);
+    down.addEventListener("click", () => moveInList(i, 1));
+    const remove = el("button", { type: "button", className: "btn btn-quiet btn-small", textContent: "Remove" });
+    remove.setAttribute("aria-label", `Remove ${title} from the list`);
+    remove.addEventListener("click", () => {
+      listState.chosen.splice(i, 1);
+      renderListPick();
+    });
+    return el("li", {}, el("span", { textContent: title }), up, down, remove);
+  }));
+  $("list-title").placeholder = `${Math.max(n, LIST_MIN)} books worth reading`;
+  updateListButton();
+}
+
+function listPer() {
+  return Number(document.querySelector('input[name="list-per"]:checked').value);
+}
+
+function updateListButton() {
+  const n = listState.chosen.length;
+  const btn = $("list-render");
+  const tooLong = n * listPer() + 12 > 180;
+  btn.disabled = listState.rendering || n < LIST_MIN || tooLong || !listState.voicesLoaded;
+  btn.textContent = listState.rendering ? "Making the video…" : n < LIST_MIN ? `Choose at least ${LIST_MIN} books` : `Make a video of ${n} books`;
+  const progress = $("list-progress");
+  if (!listState.rendering && tooLong) {
+    progress.textContent = `${n} books at ${listPer()} seconds each runs past 3 minutes, the longest a Short can be. Choose fewer seconds per book.`;
+    progress.classList.add("is-error");
+  } else if (!listState.rendering && progress.classList.contains("is-error") && progress.dataset.kind !== "render") {
+    progress.textContent = "";
+    progress.classList.remove("is-error");
+  }
+}
+
+for (const radio of document.querySelectorAll('input[name="list-per"]')) radio.addEventListener("change", updateListButton);
+
+async function loadListVoices() {
+  if (listState.voicesLoaded) return;
+  const select = $("list-voice");
+  try {
+    const voices = await engine(["voices", "en"]);
+    const groups = {};
+    for (const v of voices) (groups[v.group] ??= []).push(v);
+    select.replaceChildren(...Object.entries(groups).map(([group, list]) =>
+      el("optgroup", { label: VOICE_GROUPS[group] ?? group }, ...list.map((v) => el("option", { value: v.id, textContent: v.label })))));
+    select.value = localStorage.getItem("kc-list-voice") ?? DEFAULT_VOICE;
+    if (!select.value) select.value = voices[0]?.id ?? "";
+    select.disabled = false;
+    listState.voicesLoaded = true;
+  } catch (err) {
+    select.replaceChildren(el("option", { textContent: "Voices unavailable" }));
+    $("list-progress").textContent = `The voices could not be loaded: ${err}`;
+    $("list-progress").classList.add("is-error");
+  }
+  updateListButton();
+}
+
+$("list-voice").addEventListener("change", () => localStorage.setItem("kc-list-voice", $("list-voice").value));
+
+$("list-render").addEventListener("click", async () => {
+  if (listState.rendering) return;
+  listState.rendering = true;
+  const progress = $("list-progress");
+  progress.classList.remove("is-error");
+  progress.dataset.kind = "";
+  progress.textContent = "Starting…";
+  updateListButton();
+  try {
+    const result = await engine(["render-list"], JSON.stringify({
+      books: listState.chosen,
+      title: $("list-title").value.trim(),
+      voice: $("list-voice").value,
+      per_book: listPer(),
+      layout: document.querySelector('input[name="list-layout"]:checked').value,
+      motion: document.querySelector('input[name="list-motion"]:checked').value,
+      table: tableOptions(),
+    }));
+    const player = $("list-player");
+    player.src = `${assetUrl(result.video)}?v=${Date.now()}`;
+    player.dataset.path = result.video;
+    $("list-meta").textContent = `${Math.round(result.seconds)} seconds. Saved as ${result.video}`;
+    fillWarnings($("list-warnings"), result.warnings);
+    $("list-caption").value = result.texts.tiktok.caption;
+    $("list-yt-title").value = result.texts.youtube.title;
+    $("list-yt-description").value = result.texts.youtube.description;
+    $("list-post-status").textContent = "";
+    $("list-result").hidden = false;
+    progress.textContent = "Done. Your list video is ready.";
+  } catch (err) {
+    progress.textContent = String(err);
+    progress.classList.add("is-error");
+    progress.dataset.kind = "render";
+  } finally {
+    listState.rendering = false;
+    updateListButton();
+  }
+});
+
+$("list-reveal").addEventListener("click", () => {
+  const path = $("list-player").dataset.path;
+  if (path) tauri.opener.revealItemInDir(path).catch(() => {});
+});
+
+for (const button of document.querySelectorAll(".list-post-btn")) {
+  button.addEventListener("click", async () => {
+    const site = button.dataset.site;
+    const video = $("list-player").dataset.path;
+    const status = $("list-post-status");
+    status.classList.remove("is-error", "is-done");
+    if (!video) return;
+    const texts = site === "youtube"
+      ? { title: $("list-yt-title").value.trim(), description: $("list-yt-description").value.trim() }
+      : { caption: $("list-caption").value.trim() };
+    if (Object.values(texts).some((t) => !t)) {
+      status.textContent = site === "youtube" ? "Write a YouTube title and description first." : "Write a caption first.";
+      status.classList.add("is-error");
+      return;
+    }
+    listState.postingSites.add(site);
+    status.textContent = "Opening the upload page…";
+    try {
+      await invoke("open_post", { siteKey: site, video, texts });
+    } catch (err) {
+      status.textContent = String(err);
+      status.classList.add("is-error");
+    }
+  });
+}

@@ -62,6 +62,12 @@ def _readable_copy(picture: Path, work: Path) -> Path:
 
 def read_text(picture: Path, language: str = "en", work: Path | None = None) -> dict:
     """{"text": the blurb as paragraphs, "language": what Windows read it as}."""
+    data = read_lines(picture, language, work)
+    return {"text": tidy(data["lines"]), "language": data["language"]}
+
+
+def read_lines(picture: Path, language: str = "en", work: Path | None = None) -> dict:
+    """{"lines": [{"text", "top", "height"}, ...] as printed, "language"}."""
     from . import paths
 
     src = _readable_copy(picture, work or paths.DATA / "incoming")
@@ -82,7 +88,7 @@ def read_text(picture: Path, language: str = "en", work: Path | None = None) -> 
     lines = data.get("lines") or []
     if isinstance(lines, dict):
         lines = [lines]
-    return {"text": tidy(lines), "language": data.get("language", "")}
+    return {"lines": lines, "language": data.get("language", "")}
 
 
 _WEB = re.compile(r"(www\.|https?://|\.(org|com|net|us)\b)", re.I)

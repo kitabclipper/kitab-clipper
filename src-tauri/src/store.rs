@@ -72,19 +72,30 @@ const READ_SCRIPT: &str = r##"
     const text = [
       document.querySelector(".product__info-container")?.innerText ?? "",
       ...[...document.querySelectorAll(".product__accordion")].map((e) => e.innerText),
+      document.querySelector("main")?.innerText ?? "",
     ].join("\n");
     const field = (name) => {
+      // The store lists details as name/value pairs (SKU, Language, ...).
+      for (const dt of document.querySelectorAll("main dt")) {
+        if (dt.textContent.trim().toLowerCase() === name.toLowerCase()) {
+          const v = dt.nextElementSibling?.textContent.trim();
+          if (v) return v;
+        }
+      }
       for (const m of text.matchAll(new RegExp("^[ \\t]*" + name + ":[ \\t]*(.*)$", "gmi"))) if (m[1].trim()) return m[1].trim();
       return "";
     };
     // Every picture on the page, in the store's order (front cover first,
     // then back cover and inside pages). Shopify lists them all at <page>.js;
     // the page's own product data is the fallback.
-    let images = [];
+    let images = [], shop = null;
     try {
       const r = await fetch(location.pathname.replace(/\/$/, "") + ".js", { credentials: "same-origin" });
-      if (r.ok) images = ((await r.json()).images ?? []).map(String);
+      if (r.ok) { shop = await r.json(); images = (shop.images ?? []).map(String); }
     } catch {}
+    // Shopify gives prices in cents; "compare at" is the price before a sale.
+    const variant = (shop?.variants ?? [])[0];
+    const cents = (v) => (typeof v === "number" && v > 0 ? (v / 100).toFixed(2) : "");
     if (!images.length) images = [].concat(product.image ?? []).map((x) => (typeof x === "string" ? x : x?.url ?? "")).filter(Boolean);
     if (!images.length) images = [document.querySelector('meta[property="og:image"]')?.content ?? ""].filter(Boolean);
     images = [...new Set(images.map((x) => new URL(x, location.href).href))].slice(0, 12);
@@ -99,16 +110,142 @@ const READ_SCRIPT: &str = r##"
       image,
       images,
       language: names(product.inLanguage) || field("Language"),
-      isbn: String(product.isbn ?? "") || field("ISBN"),
+      // The store's new pages give the ISBN as the barcode number (gtin).
+      isbn: String(product.isbn ?? "") || field("ISBN") || String(product.gtin13 ?? product.gtin ?? ""),
       // The price the page shows (Shopify's og:price tag, else the product's offer).
-      price: document.querySelector('meta[property="og:price:amount"]')?.content
-        ?? String([].concat(product.offers ?? [])[0]?.price ?? ""),
+      price: cents(variant?.price) || (document.querySelector('meta[property="og:price:amount"]')?.content
+        ?? String([].concat(product.offers ?? [])[0]?.price ?? "")),
+      was_price: cents(variant?.compare_at_price),
+      // Where the author is often found when the store leaves its field empty.
+      author_field: field("Author"),
+      description_html: shop?.description ?? "",
+      tags: (shop?.tags ?? []).map(String),
     });
   } catch (e) {
     send({ error: "Could not read this page: " + e });
   }
 })();
 "##;
+
+/// Reads the price of every book in the library from the store's product
+/// list (a few requests for the whole store, not one per book). `__HANDLES__`
+/// is the list of the library's book pages.
+const PRICES_SCRIPT: &str = r##"
+(async () => {
+  const send = (obj) => {
+    location.href = "https://kitab-clipper.invalid/prices?n=__NONCE__&d=" + encodeURIComponent(JSON.stringify(obj));
+  };
+  try {
+    const wanted = new Set(__HANDLES__);
+    const products = [];
+    for (let page = 1; page <= 40 && wanted.size; page++) {
+      const r = await fetch("/products.json?limit=250&page=" + page, { credentials: "same-origin" });
+      if (!r.ok) throw new Error("the store answered " + r.status);
+      const list = (await r.json()).products ?? [];
+      if (!list.length) break;
+      for (const p of list) {
+        if (!wanted.has(p.handle)) continue;
+        wanted.delete(p.handle);
+        const v = (p.variants ?? [])[0] ?? {};
+        products.push({ handle: p.handle, price: String(v.price ?? ""), was: String(v.compare_at_price ?? "") });
+      }
+      await new Promise((ok) => setTimeout(ok, 400));
+    }
+    send({ products });
+  } catch (e) {
+    send({ error: "The store's prices could not be read (" + e.message + "). Try again later." });
+  }
+})();
+"##;
+
+const PRICES_LABEL: &str = "prices";
+
+#[derive(Default)]
+pub struct PendingPrices(Mutex<Option<(String, Vec<String>)>>);
+
+/// Checks the store's prices for the library's books in a hidden window, and
+/// sends what it read to the main window as "store-prices".
+#[tauri::command]
+pub async fn check_prices(app: AppHandle, handles: Vec<String>) -> Result<(), String> {
+    let handles: Vec<String> = handles
+        .into_iter()
+        .filter(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '%'))
+        .collect();
+    if handles.is_empty() {
+        return Err("No books from the store to check.".into());
+    }
+    if let Some(old) = app.get_webview_window(PRICES_LABEL) {
+        let _ = old.close();
+    }
+    let code = new_code();
+    *app.state::<PendingPrices>().0.lock().unwrap() = Some((code, handles));
+    let nav_app = app.clone();
+    let window = WebviewWindowBuilder::new(&app, PRICES_LABEL, WebviewUrl::External(HOME.parse().unwrap()))
+        .title("Checking prices")
+        .visible(false)
+        .on_navigation(move |url| {
+            if url.host_str() == Some(BRIDGE_HOST) {
+                prices_bridge(&nav_app, url);
+                return false;
+            }
+            is_store(url)
+        })
+        .on_page_load(|window, payload| {
+            if payload.event() != tauri::webview::PageLoadEvent::Finished || !is_store(payload.url()) {
+                return;
+            }
+            let app = window.app_handle().clone();
+            let pending = app.state::<PendingPrices>().0.lock().unwrap().clone();
+            if let Some((code, handles)) = pending {
+                let list = serde_json::to_string(&handles).unwrap_or_else(|_| "[]".into());
+                let _ = window.eval(PRICES_SCRIPT.replace("__NONCE__", &code).replace("__HANDLES__", &list));
+            }
+        })
+        .on_new_window(|_url, _features| NewWindowResponse::Deny)
+        .build()
+        .map_err(|e| e.to_string())?;
+    // Give up after two minutes if the store never answers.
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move {
+        std::thread::sleep(std::time::Duration::from_secs(120));
+        let still = app2.state::<PendingPrices>().0.lock().unwrap().take();
+        if still.is_some() {
+            let _ = app2.emit_to("main", "store-prices", serde_json::json!({ "error": "The store did not answer. Try again later." }));
+            if let Some(w) = app2.get_webview_window(PRICES_LABEL) {
+                let _ = w.close();
+            }
+        }
+    });
+    let _ = window;
+    Ok(())
+}
+
+fn prices_bridge(app: &AppHandle, url: &Url) {
+    if url.path() != "/prices" {
+        return;
+    }
+    let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+    {
+        let state = app.state::<PendingPrices>();
+        let mut pending = state.0.lock().unwrap();
+        // Only the answer to the check this side started counts.
+        match pending.as_ref() {
+            Some((code, _)) if query.get("n") == Some(code) => *pending = None,
+            _ => return,
+        }
+    }
+    let value = query
+        .get("d")
+        .and_then(|d| serde_json::from_str::<Value>(d).ok())
+        .unwrap_or_else(|| serde_json::json!({ "error": "The prices could not be read." }));
+    let _ = app.emit_to("main", "store-prices", value);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(w) = app.get_webview_window(PRICES_LABEL) {
+            let _ = w.close();
+        }
+    });
+}
 
 pub(crate) fn new_code() -> String {
     use std::hash::{BuildHasher, Hasher};

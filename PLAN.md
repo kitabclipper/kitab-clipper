@@ -240,6 +240,14 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 
 21. **Google Translate without a key** (built 2026-12-16): "Open in Google Translate" in the translation panel opens translate.google.com in a window inside the app (like the store window), with the title, a blank line and the blurb already in it. You check the English there and press "Use this translation in Kitab Clipper"; the app reads the English off the page and puts it in the side-by-side check, waiting for your approval as before. No key and no cost. The page gets no access to the app: the English comes back by the same one-time-code bridge as the store window. Glossary terms go in already in English (the website can't be told to leave words alone; it nearly always passes English through, though it may respell it: "Holy Qur'an" came back "Holy Quran"). Honorifics the website changes (ﷺ came back "(PBUH)") are put back exactly as written when the counts match; if not, a warning asks you to check them. Blurbs over 5,000 characters (the website's limit) are refused with a message to use the key. "Translate with the Google Cloud key" stays for exact glossary terms. Depends on Google's page: if it changes, reading may stop, and copying the English by hand still works.
 
+22. **Sales, authors, Reels and book lists** (done, 2026-12-16)
+   - Sale prices: a book can have a price before the sale; the outro shows it crossed out beside the price now and says "On sale for 7 dollars, down from 10 dollars". Check prices (and the app opening, every 12 hours at most) reads the store's whole product list in a hidden store window and updates only prices, with history.
+   - Author found for you: the store's author field, its Author detail, a "By ..." or "Author: ..." line in the description, a "Books by ..." shelf tag, then the front and back covers read with Windows' built-in text reading (matched to known authors). When nothing is found the author is left blank and the video reads the title alone.
+   - The book's pictures: "Front and back only" leaves the store's other pictures out of the picture looks.
+   - Full blurb is the default length.
+   - Post to Instagram Reels, beside TikTok and YouTube: the app presses Create, Post and Next, puts the video and caption in, and never presses Share.
+   - Book lists tab: 2 to 5 books in one video (title card, a short clip per book, closing card with every cover and price), with its own posting.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)
