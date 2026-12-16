@@ -191,12 +191,77 @@ def unprotect(translated: str) -> str:
     return " ".join(html.unescape(text).split())
 
 
-def translate(texts: list[str], source: str, glossary_text: str = "") -> list[str]:
+# Google Translate's website takes at most 5,000 characters at a time.
+WEB_LIMIT = 5000
+
+
+def _all_glossary(glossary_text: str) -> list[tuple[str, str]]:
     from .tasnif import glossary_pairs as style_guide_pairs
 
     # Your own glossary lines come first, so they win where both name a term.
     guide = sorted(style_guide_pairs(), key=lambda p: -len(p[0]))
-    glossary = glossary_pairs(glossary_text) + guide
+    return glossary_pairs(glossary_text) + guide
+
+
+def web_source(texts: list[str], glossary_text: str = "") -> str:
+    """The text to put in Google Translate's website: one paragraph each.
+
+    The website can't be told to leave words alone, so glossary terms are
+    swapped for their agreed English before it sees them (it nearly always
+    passes English words through). Honorific signs stay as written.
+    """
+    glossary = _all_glossary(glossary_text)
+    out = []
+    for text in texts:
+        keep = list(protected_spans(text))
+        swaps = []
+        for src, dst in glossary:
+            for m in re.finditer(re.escape(src), text):
+                if not any(a < m.end() and m.start() < b for a, b in keep + [s[:2] for s in swaps]):
+                    swaps.append((m.start(), m.end(), dst))
+        swaps.sort()
+        pieces, pos = [], 0
+        for a, b, dst in swaps:
+            pieces.append(text[pos:a]); pieces.append(dst); pos = b
+        pieces.append(text[pos:])
+        # One paragraph per text: line breaks inside a text become spaces.
+        out.append(" ".join("".join(pieces).split()))
+    return "\n\n".join(out)
+
+
+def split_web_result(text: str, count: int) -> list[str]:
+    """The website's English, back into the texts that went in.
+
+    The first count-1 paragraphs are one text each; the rest is the last
+    text (a blurb whose sentences Google split into paragraphs still works).
+    """
+    parts = [" ".join(p.split()) for p in text.replace("\r", "").split("\n\n")]
+    parts = [p for p in parts if p]
+    if len(parts) < count:
+        raise ValueError("The translation came back in fewer parts than were sent. Check the Google window shows the whole translation, then try again.")
+    return parts[: count - 1] + [" ".join(parts[count - 1 :])]
+
+
+def restore_signs(original: str, english: str) -> tuple[str, bool]:
+    """Put the original's honorifics back, exactly as written.
+
+    The website can't be told to leave them alone, so it may turn ﷺ into
+    "(PBUH)". When the English has as many honorifics as the original, each
+    is swapped back in order. Returns the text and whether they matched up.
+    """
+    signs = [original[a:b] for a, b in protected_spans(original)]
+    spans = protected_spans(english)
+    if len(signs) != len(spans):
+        return english, False
+    out, pos = [], 0
+    for (a, b), sign in zip(spans, signs):
+        out.append(english[pos:a]); out.append(sign); pos = b
+    out.append(english[pos:])
+    return "".join(out), True
+
+
+def translate(texts: list[str], source: str, glossary_text: str = "") -> list[str]:
+    glossary = _all_glossary(glossary_text)
     payload = {
         "q": [protect(t, glossary) for t in texts],
         "source": source,

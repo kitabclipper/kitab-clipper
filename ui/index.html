@@ -79,7 +79,11 @@
             <p class="fine-print" id="translation-status"></p>
             <div id="translation-empty">
               <p>An English video needs a translation first: Google translates it, then you check it and approve it. A video in the book's own language needs none; choose it under Language of the video.</p>
-              <button type="button" class="btn btn-primary" id="translate-btn">Translate with Google</button>
+              <div class="panel-actions">
+                <button type="button" class="btn btn-primary" id="web-translate-btn">Open in Google Translate</button>
+                <button type="button" class="btn" id="translate-btn">Translate with the Google Cloud key</button>
+              </div>
+              <p class="fine-print">Google Translate opens Google's own translation page in a window here, with the title and blurb already in it. No key needed: check the English there, then press Use this translation in Kitab Clipper. The Google Cloud key also follows your glossary exactly.</p>
             </div>
             <form id="translation-form" class="translation" hidden novalidate>
               <div class="translation-cols">
@@ -96,7 +100,8 @@
               </div>
               <p class="fine-print">Honorifics like ﷺ, (as) and R.A. are kept exactly as written. Fix anything Google got wrong before approving.</p>
               <div class="panel-actions">
-                <button type="button" class="btn btn-quiet" id="retranslate-btn">Translate again</button>
+                <button type="button" class="btn btn-quiet" id="web-retranslate-btn">Open in Google Translate again</button>
+                <button type="button" class="btn btn-quiet" id="retranslate-btn">Translate again with the key</button>
                 <button type="button" class="btn" id="save-translation-btn">Save changes</button>
                 <button type="button" class="btn btn-primary" id="approve-btn">Approve translation</button>
               </div>

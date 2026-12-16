@@ -110,7 +110,7 @@ const READ_SCRIPT: &str = r##"
 })();
 "##;
 
-fn new_code() -> String {
+pub(crate) fn new_code() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));

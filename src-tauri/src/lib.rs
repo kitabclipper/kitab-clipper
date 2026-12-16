@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 mod post;
 mod store;
+mod translate;
 
 /// The app folder is the first parent of the executable that holds the
 /// engine. In development that is the project folder; in the portable zip
@@ -154,6 +155,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(store::PendingCapture::default())
+        .manage(translate::PendingTranslation::default())
         .manage(post::PostJobs::default())
         .setup(|app| {
             // Covers and rendered videos live in data\. Only that folder is
@@ -164,7 +166,7 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(root.join("stock"), true)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, run_update, can_uninstall, run_uninstall, store::open_store, post::open_post])
+        .invoke_handler(tauri::generate_handler![engine, run_update, can_uninstall, run_uninstall, store::open_store, post::open_post, translate::open_translate])
         .run(tauri::generate_context!())
         .expect("error while running Kitab Clipper");
 }

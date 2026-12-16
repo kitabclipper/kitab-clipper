@@ -41,6 +41,8 @@ It works offline once installed. The voices, the picture pack and the video tool
 4. **Pick a voice** and press **Make video** (it names the length, such as Make 30-second video). A 30-second video takes about half a minute to a minute on a laptop.
 5. **Post it.** **Post to TikTok** and **Post to YouTube** open the site's own upload page in a window inside the app and put the video, title, description and hashtags in for you. You sign in there once, check it, and press Post yourself. If a site changes its page, the video file and the words are ready to drag in and paste.
 
+Books in Urdu, Arabic and other languages are read in English from a translation you check and approve first.
+
 Every video shows the front and the back cover, and ends with an outro: "Get it for $7.00 at amibookstore.us" with the book's own link. Titles are read without the part in brackets, so "Islam and Human Rights (Hardcover)" is read "Islam and Human Rights".
 
 ## Looks
@@ -85,7 +87,7 @@ Kitab Clipper works without any keys. Each one adds something, and is stored onl
 
 | Key | What it adds |
 | --- | --- |
-| Google Cloud | Looking up page counts on Google Books, and translating blurbs of books that aren't in English. |
+| Google Cloud | Looking up page counts on Google Books, and translating with your glossary followed exactly. Without it, books that aren't in English can still be translated: **Open in Google Translate** opens Google's own translation page in a window, with the title and blurb already in it. |
 | Deepgram | The online voices. |
 | OpenAI | AI-made bookcase pictures for the opening and the table (about 4 to 6 US cents a picture, only when you ask). |
 

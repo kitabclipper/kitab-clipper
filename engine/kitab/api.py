@@ -243,21 +243,56 @@ def cmd_use_google(payload: dict) -> dict:
     return _book_json(set_google_value(payload["book_id"], payload["field"], payload["value"], payload["volume_id"]))
 
 
-def cmd_translate(book_id: str) -> dict:
-    book = load_book(book_id)
-    if book.language == "en":
-        raise ValueError("This book is already in English.")
-    glossary = google.load_settings().get("glossary", "")
-    title, blurb = google.translate([book.title.value, book.blurb.value], book.language, glossary)
-    engine = "google"
+def _store_translation(book, title: str, blurb: str, engine: str, note: str) -> dict:
     # One of the Promised Messiah's (as) books gets its approved English
     # title, whatever wording Google chose. Still reviewed before approval.
     approved = tasnif.match(book.title.value) or tasnif.match(title)
     if approved and title != approved.english:
         title = approved.english
-        engine = f"google, title from the {tasnif.SOURCE_NOTE}"
+        engine = f"{engine}, title from the {tasnif.SOURCE_NOTE}"
     t = Translation(title=title, blurb=blurb, from_lang=book.language, engine=engine, approved=False)
-    return _book_json(set_translation(book_id, t, "translated with Google"))
+    return _book_json(set_translation(book.book_id, t, note))
+
+
+def _book_to_translate(book_id: str):
+    book = load_book(book_id)
+    if book.language == "en":
+        raise ValueError("This book is already in English.")
+    return book
+
+
+def cmd_translate(book_id: str) -> dict:
+    book = _book_to_translate(book_id)
+    glossary = google.load_settings().get("glossary", "")
+    title, blurb = google.translate([book.title.value, book.blurb.value], book.language, glossary)
+    return _store_translation(book, title, blurb, "google", "translated with Google")
+
+
+def cmd_web_translate_text(book_id: str) -> dict:
+    """What to put in Google Translate's website: title, a blank line, blurb."""
+    book = _book_to_translate(book_id)
+    text = google.web_source([book.title.value, book.blurb.value], google.load_settings().get("glossary", ""))
+    if len(text) > google.WEB_LIMIT:
+        raise ValueError(
+            f"This blurb is {len(text):,} characters, and Google Translate's website takes {google.WEB_LIMIT:,} at a time. "
+            "Use Translate with Google (it needs the Google Cloud key in Settings) for this book."
+        )
+    return {"book_id": book.book_id, "source": book.language, "text": text}
+
+
+def cmd_use_web_translation(payload: dict) -> dict:
+    """The English the person took from Google Translate's website."""
+    book = _book_to_translate(str(payload["book_id"]))
+    title, blurb = google.split_web_result(str(payload.get("text", "")), 2)
+    title, title_ok = google.restore_signs(book.title.value, title)
+    blurb, blurb_ok = google.restore_signs(book.blurb.value, blurb)
+    out = _store_translation(book, title, blurb, "Google Translate website", "translated on Google Translate's website")
+    if not (title_ok and blurb_ok):
+        out["warning"] = (
+            "Google's website changed some honorifics (like ﷺ or (as)), and they could not all be matched back. "
+            "Check them against the original before approving."
+        )
+    return out
 
 
 def cmd_title_check(payload: dict) -> dict:
@@ -575,6 +610,10 @@ def main(argv: list[str]) -> int:
             data = cmd_use_google(stdin_json())
         elif cmd == "translate":
             data = cmd_translate(args[0])
+        elif cmd == "web-translate-text":
+            data = cmd_web_translate_text(args[0])
+        elif cmd == "use-web-translation":
+            data = cmd_use_web_translation(stdin_json())
         elif cmd == "save-translation":
             data = cmd_save_translation(stdin_json())
         elif cmd == "bookcase-make":

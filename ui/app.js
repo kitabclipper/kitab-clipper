@@ -1030,7 +1030,7 @@ $("translation-form").addEventListener("input", () => {
 
 async function translationAction(button, busyText, run) {
   const progress = $("translation-progress");
-  const buttons = [$("translate-btn"), $("retranslate-btn"), $("save-translation-btn"), $("approve-btn")];
+  const buttons = [$("translate-btn"), $("retranslate-btn"), $("web-translate-btn"), $("web-retranslate-btn"), $("save-translation-btn"), $("approve-btn")];
   const label = button.textContent;
   buttons.forEach((b) => (b.disabled = true));
   button.textContent = busyText;
@@ -1038,6 +1038,9 @@ async function translationAction(button, busyText, run) {
   progress.textContent = "";
   try {
     const book = await run();
+    // Ready again before the panel is redrawn, so its own state (Approved) wins.
+    buttons.forEach((b) => (b.disabled = false));
+    button.textContent = label;
     await loadLibrary(book.book_id);
     return true;
   } catch (err) {
@@ -1054,6 +1057,55 @@ function translateNow(button) {
 }
 
 $("translate-btn").addEventListener("click", (e) => translateNow(e.currentTarget));
+
+// Google Translate's website in a window: no key. The engine gives the text
+// (title, a blank line, blurb); the English comes back as "translate-text".
+async function openGoogleTranslate(button) {
+  const progress = $("translation-progress");
+  progress.classList.remove("is-error");
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Opening…";
+  try {
+    const t = await engine(["web-translate-text", state.selected.book_id]);
+    await tauri.core.invoke("open_translate", { bookId: t.book_id, source: t.source, text: t.text });
+    progress.textContent = "Google Translate is open in its own window. When the English shows, check it and press Use this translation in Kitab Clipper.";
+  } catch (err) {
+    progress.textContent = String(err);
+    progress.classList.add("is-error");
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+$("web-translate-btn").addEventListener("click", (e) => openGoogleTranslate(e.currentTarget));
+$("web-retranslate-btn").addEventListener("click", (e) => {
+  if (confirm("Open Google Translate again? When you use its translation, your corrections to the English text will be replaced.")) openGoogleTranslate(e.currentTarget);
+});
+
+tauri.event.listen("translate-text", async (e) => {
+  const d = e.payload ?? {};
+  if (state.selected?.book_id !== d.book_id) await loadLibrary(d.book_id);
+  const progress = $("translation-progress");
+  if (d.error) {
+    progress.textContent = d.error;
+    progress.classList.add("is-error");
+    return;
+  }
+  let warning = "";
+  await translationAction($("web-translate-btn"), "Using the translation…", async () => {
+    const book = await engine(["use-web-translation"], JSON.stringify({ book_id: d.book_id, text: d.text }));
+    warning = book.warning ?? "";
+    return book;
+  });
+  if (warning) {
+    progress.textContent = warning;
+    progress.classList.add("is-error");
+  }
+  $("translation-panel").scrollIntoView({ block: "start" });
+  $("translation-form").elements.title.focus();
+});
 $("retranslate-btn").addEventListener("click", (e) => {
   if (confirm("Translate again? Your corrections to the English text will be replaced.")) translateNow(e.currentTarget);
 });
