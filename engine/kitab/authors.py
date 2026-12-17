@@ -15,10 +15,25 @@ import unicodedata
 from difflib import SequenceMatcher
 from pathlib import Path
 
+# Books by Hazrat Mirza Ghulam Ahmad always name him as "The Promised
+# Messiah", however the store or the cover writes his name (the client's
+# choice, 2026-12-16).
+PROMISED_MESSIAH = "The Promised Messiah"
+_HIM = re.compile(r"(?i)\bghulam\s+ahmad\b|\bpromised\s+messiah\b|\bmasih[\s-]*(?:[ei][\s-]*)?ma[a-z'’]{0,4}d\b")
+
+
+def as_known(name: str) -> str:
+    """"Hazrat Mirza Ghulam Ahmad (as)" -> "The Promised Messiah"; other names unchanged."""
+    name = (name or "").strip()
+    if name and _HIM.search(name) and not re.search(r"(?i)khalifat", name):
+        return PROMISED_MESSIAH
+    return name
+
+
 # The store's "Books by ..." shelves name these authors by title; the books
 # themselves print their names.
 TAG_NAMES = {
-    "the promised messiah": "Hazrat Mirza Ghulam Ahmad",
+    "the promised messiah": PROMISED_MESSIAH,
     "khalifatul masih i": "Hazrat Hakeem Noor-ud-Deen",
     "khalifatul masih ii": "Hazrat Mirza Bashir-ud-Din Mahmud Ahmad",
     "khalifatul masih iii": "Hazrat Mirza Nasir Ahmad",
@@ -148,13 +163,18 @@ def from_pictures(pictures: list[Path]) -> str:
             continue
         name = from_cover_lines(lines, known)
         if name:
-            return name
+            return as_known(name)
     return ""
 
 
 def find(capture: dict, pictures: list[Path] | None = None) -> tuple[str, str]:
     """(author, where it came from) for a book read from the store window.
     Where is "" for the store's own author field, else a note for the form."""
+    name, note = _find(capture, pictures)
+    return as_known(name), note
+
+
+def _find(capture: dict, pictures: list[Path] | None = None) -> tuple[str, str]:
     own = str(capture.get("author", "")).strip()
     if own:
         return own, ""

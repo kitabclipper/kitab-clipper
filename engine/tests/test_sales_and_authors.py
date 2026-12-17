@@ -67,6 +67,16 @@ class FindingTheAuthor(unittest.TestCase):
         self.assertEqual(authors.from_description("<p>by Muhammad Zafrulla Khan (1893–1985) dispels the myths surrounding the treatment of women today</p>"), "")
         self.assertEqual(authors.from_description("<p>by turns stark and moving</p>"), "")
 
+    def test_his_books_name_him_the_promised_messiah(self):
+        for name in ("Hazrat Mirza Ghulam Ahmad", "Hadrat Mirza Ghulam Ahmad of Qadian", "Hazrat Mirza Ghulam Ahmad(as)",
+                     "Hazrat Mirza Ghulam Ahmad, the Promised Messiah", "the Promised Messiah and Mahdi", "Masih-e-Mau'ud"):
+            self.assertEqual(authors.as_known(name), "The Promised Messiah", name)
+        for name in ("Hazrat Mirza Tahir Ahmad", "Hazrat Musleh Ma'ud(ra)", "Khalifatul Masih V", "Muhammad Zafrulla Khan", ""):
+            self.assertEqual(authors.as_known(name), name)
+        self.assertEqual(authors.find({"description": "Author: Hadrat Mirza Ghulam Ahmad of Qadian, the Promised Messiah"})[0],
+                         "The Promised Messiah")
+        self.assertEqual(api._author_rule({"author": "Hazrat Mirza Ghulam Ahmad"})["author"], "The Promised Messiah")
+
     def test_shelf_tags(self):
         self.assertEqual(authors.from_tags(["English", "Books by Khalifatul Masih IV"]), "Hazrat Mirza Tahir Ahmad")
         self.assertEqual(authors.from_tags(["Books by Someone New"]), "Someone New")
@@ -84,7 +94,7 @@ class FindingTheAuthor(unittest.TestCase):
         self.assertEqual(name, "Sir Zafrulla Khan")
         self.assertIn("description", note)
         name, note = authors.find({"tags": ["Books by the Promised Messiah"]})
-        self.assertEqual(name, "Hazrat Mirza Ghulam Ahmad")
+        self.assertEqual(name, "The Promised Messiah")
         self.assertIn("Books by the Promised Messiah", note)
         with mock.patch.object(authors, "from_pictures", return_value=""):
             self.assertEqual(authors.find({}), ("", ""))

@@ -84,7 +84,17 @@ def cmd_list() -> list[dict]:
     return books
 
 
+def _author_rule(payload: dict) -> dict:
+    """His books always name him "The Promised Messiah", even when typed."""
+    from .authors import as_known
+
+    if "author" in payload:
+        payload = {**payload, "author": as_known(str(payload["author"]))}
+    return payload
+
+
 def cmd_add(payload: dict) -> dict:
+    payload = _author_rule(payload)
     # A book picked in the store window carries what the store said. Fields
     # the person left as the store wrote them are labelled "from the store";
     # anything they changed counts as entered by hand.
@@ -137,6 +147,7 @@ def cmd_store_prepare(payload: dict) -> dict:
 
 
 def cmd_update(book_id: str, payload: dict) -> dict:
+    payload = _author_rule(payload)
     cover = payload.pop("cover", None)
     pictures = payload.pop("pictures", None)
     blurb_note = payload.pop("blurb_note", None)
