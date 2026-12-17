@@ -106,6 +106,10 @@ def make_video(
     book = load_book(book_id)
     if native:
         book = book.in_own_language()
+    else:
+        from .authors import for_voice
+
+        book = for_voice(book, voice)
     suffix = f"-{book.language}" if native else ""
     work = work_dir or paths.RENDERS / book_id / f"{length_tag(length_seconds)}{suffix}"
     note = (outro or {}).get("note", "").strip()

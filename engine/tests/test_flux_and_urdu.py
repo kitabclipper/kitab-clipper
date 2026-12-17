@@ -157,3 +157,24 @@ class Pace(Isolated):
             self.assertEqual(urdu.pace, 1.0)
         self.assertEqual(deepgram_voice.pace_factor({}), 1.1)
         self.assertEqual(deepgram_voice.pace_factor({"deepgram_pace": "natural"}), 1.0)
+
+
+class FullNameWithDeepgram(unittest.TestCase):
+    def test_deepgram_voice_names_him_in_full(self):
+        import dataclasses
+
+        from kitab import authors
+        from kitab.book import Sourced
+
+        dg = deepgram_voice.DeepgramVoice("deepgram:flux:karim", "key-12345678")
+
+        @dataclasses.dataclass(frozen=True)
+        class B:
+            author: Sourced
+
+        b = B(Sourced(authors.PROMISED_MESSIAH))
+        self.assertEqual(authors.for_voice(b, dg).author.value, "Hazrat Mirza Ghulam Ahmad (as)")
+        self.assertEqual(authors.for_voice(b, mixed_voice.MixedVoice(dg)).author.value, "Hazrat Mirza Ghulam Ahmad (as)")
+        self.assertEqual(authors.for_voice(b, object()).author.value, authors.PROMISED_MESSIAH)  # built-in voice
+        other = B(Sourced("Hazrat Mirza Tahir Ahmad"))
+        self.assertEqual(authors.for_voice(other, dg).author.value, "Hazrat Mirza Tahir Ahmad")
