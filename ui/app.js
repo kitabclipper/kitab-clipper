@@ -2087,7 +2087,9 @@ function showKeyStatus() {
     ? `A key ending ${s.deepgram_key_hint} is saved, and the Deepgram voices are in the voice list. Type a new one to replace it, or leave the box empty to keep it.`
     : "Adds Deepgram's online voices to the voice list, including Karim, who reads English with an Arabic accent, and Usman, who reads Urdu. They need the internet. The newest (Flux) voices cost about 4.5 US cents per 1,000 characters, roughly 5 cents for a 60-second video; the older Aura-2 voices about 3 cents. Every sentence is kept once read, so making a video again costs nothing.";
   $("remove-deepgram-btn").hidden = !s?.deepgram_key_set;
-  $("deepgram-limit-field").hidden = $("deepgram-spent").hidden = !s?.deepgram_key_set;
+  $("deepgram-limit-field").hidden = $("deepgram-spent").hidden = $("deepgram-pace-field").hidden = !s?.deepgram_key_set;
+  const pace = document.querySelector(`input[name="deepgram_pace"][value="${s?.deepgram_pace ?? "faster"}"]`);
+  if (pace) pace.checked = true;
   if (s?.deepgram_key_set) {
     $("settings-form").elements.deepgram_monthly_limit.value = s.deepgram_monthly_limit;
     $("deepgram-spent").textContent = `Spent this month: about $${s.deepgram_spent.toFixed(2)} of $${Number(s.deepgram_monthly_limit).toFixed(2)}. `
@@ -2267,6 +2269,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   if (!$("imagegen-limit-field").hidden && form.imagegen_monthly_limit.value !== "") {
     payload.imagegen_monthly_limit = Number(form.imagegen_monthly_limit.value);
   }
+  if (!$("deepgram-pace-field").hidden && form.deepgram_pace.value) payload.deepgram_pace = form.deepgram_pace.value;
   if (!$("deepgram-limit-field").hidden && form.deepgram_monthly_limit.value !== "") {
     payload.deepgram_monthly_limit = Number(form.deepgram_monthly_limit.value);
   }

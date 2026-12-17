@@ -143,3 +143,17 @@ class AuthorInUrdu(unittest.TestCase):
         self.assertEqual(authors.in_language(authors.PROMISED_MESSIAH, "ur"), "حضرت مسیح موعود علیہ السلام")
         self.assertEqual(authors.in_language(authors.PROMISED_MESSIAH, "en"), authors.PROMISED_MESSIAH)
         self.assertEqual(authors.in_language("Hazrat Mirza Tahir Ahmad", "ur"), "Hazrat Mirza Tahir Ahmad")
+
+
+class Pace(Isolated):
+    def test_english_played_faster_urdu_left(self):
+        server = Server()
+        tone = np.sin(np.linspace(0, 2000, 24000)).astype(np.float32) * 0.3  # one second of sound
+        with mock.patch.object(deepgram_voice.DeepgramVoice, "_read", lambda self, s: (tone, 24000)):
+            fast = deepgram_voice.DeepgramVoice("deepgram:flux:karim", "key-12345678", opener=server, pace=1.2)
+            a, _ = fast._say("Hello.")
+            self.assertAlmostEqual(len(a) / 24000, 1 / 1.2, delta=0.03)
+            urdu = deepgram_voice.DeepgramVoice("deepgram:flux:usman", "key-12345678", opener=server, language="ur", pace=1.2)
+            self.assertEqual(urdu.pace, 1.0)
+        self.assertEqual(deepgram_voice.pace_factor({}), 1.1)
+        self.assertEqual(deepgram_voice.pace_factor({"deepgram_pace": "natural"}), 1.0)

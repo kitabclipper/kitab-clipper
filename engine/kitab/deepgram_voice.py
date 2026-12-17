@@ -53,6 +53,40 @@ FLUX_EN = {
     "miles": "American", "russ": "American", "steve": "American", "wade": "American", "wes": "American",
     "hal": "Canadian", "ross": "Australian", "hendrik": "South African", "kai": "Singaporean",
 }
+# How much faster than Deepgram's own reading the English voices are played.
+# Flux readers slow right down around names and commas, so by default they
+# are played 10% faster, pitch kept. Deepgram's own "speed" setting was tried
+# and barely changes Flux voices. The recording from Deepgram is what is kept,
+# so changing the pace never costs anything.
+PACES = {"natural": 1.0, "faster": 1.1, "fastest": 1.2}
+DEFAULT_PACE = "faster"
+
+
+def pace_factor(settings: dict) -> float:
+    return PACES.get(str(settings.get("deepgram_pace", DEFAULT_PACE)), PACES[DEFAULT_PACE])
+
+
+def _quicken(audio: np.ndarray, rate: int, factor: float) -> np.ndarray:
+    """Played `factor` times faster, pitch kept (FFmpeg's atempo)."""
+    import subprocess
+
+    result = subprocess.run(
+        [str(paths.FFMPEG), "-hide_banner", "-loglevel", "error", "-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0",
+         "-filter:a", f"atempo={factor:.4f}", "-f", "f32le", "pipe:1"],
+        input=audio.astype(np.float32).tobytes(), capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode != 0:
+        raise DeepgramError("The Deepgram reading could not be sped up. Try the Natural pace in Settings.")
+    return np.frombuffer(result.stdout, dtype=np.float32).copy()
+
+
+def _trim_tail(audio: np.ndarray, rate: int, keep: float = 0.12) -> np.ndarray:
+    """Deepgram ends each sentence with silence; the app adds its own gap."""
+    loud = np.nonzero(np.abs(audio) > 0.01)[0]
+    return audio[: min(len(audio), loud[-1] + int(keep * rate))] if len(loud) else audio
+
+
 # Voices that read a book's own language, by language code.
 FLUX_NATIVE = {"ur": {"usman": "Usman (Urdu, Deepgram, online)"}}
 
@@ -170,7 +204,7 @@ class DeepgramVoice:
     SENTENCE_PAUSE = 0.25
 
     def __init__(self, voice_id: str, key: str, opener=urllib.request.urlopen, limit: float = DEFAULT_MONTHLY_LIMIT,
-                 language: str = "en"):
+                 language: str = "en", pace: float = 1.0):
         name = voice_id.removeprefix(PREFIX)
         self.language = language
         if name.startswith(FLUX):
@@ -190,6 +224,7 @@ class DeepgramVoice:
             raise DeepgramError("Add a Deepgram API key in Settings to use the Deepgram voices.")
         self.name = voice_id
         self.price = price_per_1000(voice_id)
+        self.pace = pace if language == "en" else 1.0  # Urdu readers are already brisk
         self._key = key.strip()
         self._open = opener
         self.characters = 0  # characters sent this run (what is charged)
@@ -200,6 +235,14 @@ class DeepgramVoice:
         return cache_dir() / self.model / f"{digest}.wav"
 
     def _say(self, sentence: str) -> tuple[np.ndarray, int]:
+        audio, rate = self._read(sentence)
+        audio = _trim_tail(audio, rate)
+        if self.pace != 1.0:
+            audio = _quicken(audio, rate, self.pace)
+        return audio, rate
+
+    def _read(self, sentence: str) -> tuple[np.ndarray, int]:
+        """Deepgram's own reading of a sentence, from the cache or online."""
         if self.language == "ur":
             from .years import say_years_urdu
 

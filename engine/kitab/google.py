@@ -87,6 +87,7 @@ def public_settings() -> dict:
         "deepgram_monthly_limit": _deepgram().monthly_limit(s),
         "deepgram_spent": round(_deepgram().spent_dollars(), 2),
         "say_as": _say_as_text(s),
+        "deepgram_pace": s.get("deepgram_pace", _deepgram().DEFAULT_PACE),
         "deepgram_key_hint": f"…{s.get('deepgram_api_key', '')[-4:]}" if len(s.get("deepgram_api_key", "")) >= 8 else "",
         "post_tags": s.get("post_tags", ""),
     }

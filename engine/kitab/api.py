@@ -395,6 +395,12 @@ def cmd_settings_set(payload: dict) -> dict:
             changes["deepgram_monthly_limit"] = round(min(1000.0, max(0.0, float(payload["deepgram_monthly_limit"]))), 2)
         except (TypeError, ValueError):
             raise ValueError("The Deepgram monthly limit must be a number of US dollars, like 5.") from None
+    if "deepgram_pace" in payload:
+        from . import deepgram_voice
+
+        if payload["deepgram_pace"] not in deepgram_voice.PACES:
+            raise ValueError("Choose a Deepgram pace: natural, faster or fastest.")
+        changes["deepgram_pace"] = payload["deepgram_pace"]
     if "say_as" in payload:
         from . import say_as
 
@@ -457,7 +463,8 @@ def cmd_voice_samples(payload: dict) -> dict:
         lines = ["Every book carries a voice of its own.", "This one asks a question that has stayed with readers for a century."]
     from . import say_as
 
-    key = hashlib.sha1((" | ".join(lines) + say_as.signature()).encode("utf-8")).hexdigest()[:12]
+    pace = google.load_settings().get("deepgram_pace", "")
+    key = hashlib.sha1((" | ".join(lines) + say_as.signature() + pace).encode("utf-8")).hexdigest()[:12]
     out_dir = paths.DATA / "voice-samples" / key
 
     def wav_for(spec: str) -> Path:
@@ -488,7 +495,7 @@ def make_voice(spec: str, language: str = "en"):
     if spec.startswith(deepgram_voice.PREFIX):
         settings = google.load_settings()
         return deepgram_voice.DeepgramVoice(spec, settings.get("deepgram_api_key", ""), limit=deepgram_voice.monthly_limit(settings),
-                                            language=language)
+                                            language=language, pace=deepgram_voice.pace_factor(settings))
     return KokoroVoice(spec, lang=kokoro_lang(language))
 
 

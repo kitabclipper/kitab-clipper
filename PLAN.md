@@ -257,6 +257,7 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 - Spending: each voice is charged at its own price; the monthly count is kept in dollars. One video may send up to 6,000 characters (full-length videos need about 2,700).
 - Checked with Deepgram's own speech-to-text: Usman's Urdu matched the text almost word for word; Karim alone garbles Urdu script, which the Urdu-words switch fixes. Tried IPA pronunciation hints for Islamic terms: mostly worse than the voices' own reading, so none are built in.
 - No Arabic voice exists at Deepgram (Karim speaks English).
+- Pace (Settings): Deepgram's English voices are played 10% faster by default (Natural, 10% or 20%), pitch kept, with Deepgram's trailing silence trimmed. Karim slows right down around names and commas (about 107 words a minute on a name-heavy sentence); Deepgram's own speed setting barely changed Flux voices when tried. The recording is cached, so changing the pace is free.
 
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
