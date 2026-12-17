@@ -88,6 +88,11 @@ def _person(before: str) -> str:
     """'m', 'f' or 'p' for the words that lead up to an honorific."""
     cut = max((m.end() for m in _BOUNDARY.finditer(before)), default=0)
     window = before[cut:]
+    # "Islam and Human Rights, by The Promised Messiah (as)": the person is
+    # the one named after "by"; the title before it is not about them.
+    by = list(re.finditer(r"\bby\b", window, re.I))
+    if by:
+        window = window[by[-1].end():]
     words = [w.lower() for w in _WORD.findall(window)][-6:]
     if _AND_NAME.search(window) or PLURAL & set(words):
         return "p"

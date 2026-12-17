@@ -18,7 +18,7 @@ from pathlib import Path
 # Books by Hazrat Mirza Ghulam Ahmad always name him as "The Promised
 # Messiah", however the store or the cover writes his name (the client's
 # choice, 2026-12-16).
-PROMISED_MESSIAH = "The Promised Messiah"
+PROMISED_MESSIAH = "The Promised Messiah (as)"
 _HIM = re.compile(r"(?i)\bghulam\s+ahmad\b|\bpromised\s+messiah\b|\bmasih[\s-]*(?:[ei][\s-]*)?ma[a-z'’]{0,4}d\b")
 
 

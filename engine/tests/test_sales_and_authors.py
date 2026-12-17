@@ -70,12 +70,12 @@ class FindingTheAuthor(unittest.TestCase):
     def test_his_books_name_him_the_promised_messiah(self):
         for name in ("Hazrat Mirza Ghulam Ahmad", "Hadrat Mirza Ghulam Ahmad of Qadian", "Hazrat Mirza Ghulam Ahmad(as)",
                      "Hazrat Mirza Ghulam Ahmad, the Promised Messiah", "the Promised Messiah and Mahdi", "Masih-e-Mau'ud"):
-            self.assertEqual(authors.as_known(name), "The Promised Messiah", name)
+            self.assertEqual(authors.as_known(name), authors.PROMISED_MESSIAH, name)
         for name in ("Hazrat Mirza Tahir Ahmad", "Hazrat Musleh Ma'ud(ra)", "Khalifatul Masih V", "Muhammad Zafrulla Khan", ""):
             self.assertEqual(authors.as_known(name), name)
         self.assertEqual(authors.find({"description": "Author: Hadrat Mirza Ghulam Ahmad of Qadian, the Promised Messiah"})[0],
-                         "The Promised Messiah")
-        self.assertEqual(api._author_rule({"author": "Hazrat Mirza Ghulam Ahmad"})["author"], "The Promised Messiah")
+                         authors.PROMISED_MESSIAH)
+        self.assertEqual(api._author_rule({"author": "Hazrat Mirza Ghulam Ahmad"})["author"], authors.PROMISED_MESSIAH)
 
     def test_shelf_tags(self):
         self.assertEqual(authors.from_tags(["English", "Books by Khalifatul Masih IV"]), "Hazrat Mirza Tahir Ahmad")
@@ -94,7 +94,7 @@ class FindingTheAuthor(unittest.TestCase):
         self.assertEqual(name, "Sir Zafrulla Khan")
         self.assertIn("description", note)
         name, note = authors.find({"tags": ["Books by the Promised Messiah"]})
-        self.assertEqual(name, "The Promised Messiah")
+        self.assertEqual(name, authors.PROMISED_MESSIAH)
         self.assertIn("Books by the Promised Messiah", note)
         with mock.patch.object(authors, "from_pictures", return_value=""):
             self.assertEqual(authors.find({}), ("", ""))
@@ -114,3 +114,12 @@ class BlankAuthor(LibraryTest):
         self.assertEqual(build_intro(b)[0], "A Book.")
         b = update_book(self.add().book_id, {"author": ""})
         self.assertEqual(b.author.value, "")
+
+
+class SpokenTitle(unittest.TestCase):
+    def test_his_title_is_read_with_him(self):
+        from kitab.voice import for_voice
+
+        said = for_voice(f"Islam and Human Rights, by {authors.PROMISED_MESSIAH}.")
+        self.assertIn("The Promised Messiah, peace be upon him", said)
+        self.assertIn("pleased with them", for_voice("Abu Bakr and Umar (ra) were close."))
