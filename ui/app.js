@@ -20,6 +20,7 @@ const state = {
 const RTL = new Set(["ur", "ar", "fa"]);
 
 const VOICE_GROUPS = {
+  "deepgram-flux": "Deepgram Flux, male (online, newest)",
   "deepgram-m": "Deepgram, male (online)",
   "deepgram-f": "Deepgram, female (online)",
   native: "Voices for this language",
@@ -1839,10 +1840,11 @@ function tableOptions() {
     light: $("table-light").checked,
     background: document.querySelector('input[name="cover-background"]:checked').value,
     book_pictures: document.querySelector('input[name="book-pictures"]:checked').value,
+    urdu_words: $("urdu-words").checked,
   };
 }
 
-for (const input of document.querySelectorAll('#table-options input, #background-options input, #book-pictures-options input')) {
+for (const input of document.querySelectorAll('#table-options input, #background-options input, #book-pictures-options input, #urdu-words')) {
   input.addEventListener("change", () => localStorage.setItem("kc-table", JSON.stringify(tableOptions())));
 }
 
@@ -1861,6 +1863,7 @@ function restoreTableOptions() {
   if (background) background.checked = true;
   const own = document.querySelector(`input[name="book-pictures"][value="${saved.book_pictures}"]`);
   if (own) own.checked = true;
+  $("urdu-words").checked = saved.urdu_words === true;
 }
 
 async function loadPictures() {
@@ -2082,13 +2085,13 @@ function showKeyStatus() {
   $("remove-key-btn").hidden = !s?.google_key_set;
   $("deepgram-status").textContent = s?.deepgram_key_set
     ? `A key ending ${s.deepgram_key_hint} is saved, and the Deepgram voices are in the voice list. Type a new one to replace it, or leave the box empty to keep it.`
-    : "Adds Deepgram's Aura-2 voices to the voice list. They need the internet and cost about 3 US cents per 1,000 characters (roughly 2 cents for a 60-second video). Every sentence is kept once read, so making a video again costs nothing.";
+    : "Adds Deepgram's online voices to the voice list, including Karim, who reads English with an Arabic accent, and Usman, who reads Urdu. They need the internet. The newest (Flux) voices cost about 4.5 US cents per 1,000 characters, roughly 5 cents for a 60-second video; the older Aura-2 voices about 3 cents. Every sentence is kept once read, so making a video again costs nothing.";
   $("remove-deepgram-btn").hidden = !s?.deepgram_key_set;
   $("deepgram-limit-field").hidden = $("deepgram-spent").hidden = !s?.deepgram_key_set;
   if (s?.deepgram_key_set) {
     $("settings-form").elements.deepgram_monthly_limit.value = s.deepgram_monthly_limit;
     $("deepgram-spent").textContent = `Spent this month: about $${s.deepgram_spent.toFixed(2)} of $${Number(s.deepgram_monthly_limit).toFixed(2)}. `
-      + "A video that would go over the limit stops before anything is sent. One video can never send more than 3,000 characters (about 9 cents). Set 0 to stop all Deepgram use.";
+      + "A video that would go over the limit stops before anything is sent. One video can never send more than 6,000 characters (about 27 cents). Set 0 to stop all Deepgram use.";
   }
 }
 
@@ -2200,6 +2203,7 @@ $("open-settings").addEventListener("click", async () => {
     $("settings-error").hidden = false;
   }
   $("settings-form").elements.glossary.value = state.settings?.glossary ?? "";
+  $("settings-form").elements.say_as.value = state.settings?.say_as ?? "";
   $("settings-form").elements.outro_text.value = state.settings?.outro_text ?? "";
   $("settings-form").elements.outro_spoken.checked = Boolean(state.settings?.outro_spoken);
   $("settings-form").elements.post_template.value = state.settings?.post_template ?? "";
@@ -2246,6 +2250,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   const form = e.target.elements;
   const payload = {
     glossary: form.glossary.value,
+    say_as: form.say_as.value,
     outro_text: form.outro_text.value,
     outro_spoken: form.outro_spoken.checked,
     check_updates: form.check_updates.checked,

@@ -75,10 +75,11 @@ class Deepgram(unittest.TestCase):
         server = FakeServer()
         voice = deepgram_voice.DeepgramVoice("deepgram:orion", "key-12345678", opener=server)
         long_sentence = "word " * 290 + "end."  # about 1,450 characters
-        voice.speak([long_sentence, long_sentence.replace("end", "stop")], self.tmp / "a.wav")  # 2,910: allowed
+        four = [long_sentence.replace("end", w) for w in ("end", "stop", "done", "last")]
+        voice.speak(four, self.tmp / "a.wav")  # about 5,820: allowed
         with self.assertRaisesRegex(deepgram_voice.DeepgramError, "Stopped before paying"):
-            voice.speak(["One more sentence that would go over. " * 3], self.tmp / "b.wav")  # 111 more: over 3,000
-        self.assertEqual(len(server.requests), 2)  # the third was never sent
+            voice.speak(["One more sentence that would go over. " * 6], self.tmp / "b.wav")  # 222 more: over 6,000
+        self.assertEqual(len(server.requests), 4)  # the fifth was never sent
 
     def test_monthly_limit_stops_before_sending(self):
         server = FakeServer()

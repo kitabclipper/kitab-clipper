@@ -64,6 +64,12 @@ def save_settings(changes: dict) -> dict:
     return settings
 
 
+def _say_as_text(s: dict) -> str:
+    from .say_as import as_text
+
+    return as_text(s.get("say_as") or [])
+
+
 def public_settings() -> dict:
     """Settings safe to show in the window: the key itself is never sent back."""
     s = load_settings()
@@ -79,7 +85,8 @@ def public_settings() -> dict:
         "post_template": s.get("post_template", ""),
         "deepgram_key_set": bool(s.get("deepgram_api_key", "")),
         "deepgram_monthly_limit": _deepgram().monthly_limit(s),
-        "deepgram_spent": round(_deepgram().dollars(_deepgram().spent_this_month()), 2),
+        "deepgram_spent": round(_deepgram().spent_dollars(), 2),
+        "say_as": _say_as_text(s),
         "deepgram_key_hint": f"…{s.get('deepgram_api_key', '')[-4:]}" if len(s.get("deepgram_api_key", "")) >= 8 else "",
         "post_tags": s.get("post_tags", ""),
     }

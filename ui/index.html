@@ -292,6 +292,12 @@
             </div>
             <button type="button" class="btn btn-quiet compare-voices" id="compare-voices">Hear all the voices</button>
 
+            <label class="check-field">
+              <input type="checkbox" id="urdu-words" aria-describedby="urdu-words-note">
+              <span>Read Urdu words in an Urdu voice</span>
+            </label>
+            <p class="fine-print layout-note" id="urdu-words-note">For English videos with a few words in Urdu script: those words are read by Usman (Deepgram) when a Deepgram key is saved, otherwise by the built-in Hindi voice, offline. Urdu written in English letters stays with the chosen voice. Also used for book lists.</p>
+
             <div class="own-voice" id="own-voice" hidden>
               <p class="own-voice-status" id="own-voice-status" role="status"></p>
               <audio id="own-voice-audio" controls preload="none" hidden></audio>
@@ -581,6 +587,12 @@
         <input name="deepgram_monthly_limit" type="number" min="0" max="1000" step="0.5" inputmode="decimal" aria-describedby="deepgram-spent">
       </label>
       <p class="fine-print field-note" id="deepgram-spent" hidden></p>
+
+      <label class="field glossary-field">
+        <span>Say it like this <em>(optional, every voice)</em></span>
+        <textarea name="say_as" rows="5" spellcheck="false" aria-describedby="say-as-help" placeholder="Khalifatul = Kha-lee-fa-tul"></textarea>
+      </label>
+      <p class="fine-print field-note" id="say-as-help">One word a line: the word as written = how the voice should say it. Write it the way it sounds, with hyphens between the parts. Captions keep the real spelling; only the voice hears this. Press Play next to the voice to hear the change.</p>
 
       <label class="field glossary-field">
         <span>Translation glossary</span>

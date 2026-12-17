@@ -69,3 +69,56 @@ def say_years(text: str) -> str:
         return year_words(int(m[1]), plural=bool(m[2]))
 
     return _YEAR.sub(swap, text)
+
+
+# ---------- Urdu ----------
+#
+# Deepgram's Urdu voice reads digits but not yet as years ("1896" comes out
+# garbled), so years are written out in words, as an Urdu reader says them:
+# 1896 is "اٹھارہ سو چھیانوے" (eighteen hundred ninety-six), 2024 is
+# "دو ہزار چوبیس" (two thousand twenty-four). Urdu's 1 to 99 are not built
+# from tens and ones, so each has its own word.
+
+_UR_1_99 = (
+    "ایک دو تین چار پانچ چھ سات آٹھ نو دس "
+    "گیارہ بارہ تیرہ چودہ پندرہ سولہ سترہ اٹھارہ انیس بیس "
+    "اکیس بائیس تئیس چوبیس پچیس چھبیس ستائیس اٹھائیس انتیس تیس "
+    "اکتیس بتیس تینتیس چونتیس پینتیس چھتیس سینتیس اڑتیس انتالیس چالیس "
+    "اکتالیس بیالیس تینتالیس چوالیس پینتالیس چھیالیس سینتالیس اڑتالیس انچاس پچاس "
+    "اکاون باون ترپن چون پچپن چھپن ستاون اٹھاون انسٹھ ساٹھ "
+    "اکسٹھ باسٹھ ترسٹھ چونسٹھ پینسٹھ چھیاسٹھ سڑسٹھ اڑسٹھ انہتر ستر "
+    "اکہتر بہتر تہتر چوہتر پچہتر چھہتر ستتر اٹھتر اناسی اسی "
+    "اکیاسی بیاسی تراسی چوراسی پچاسی چھیاسی ستاسی اٹھاسی نواسی نوے "
+    "اکانوے بانوے ترانوے چورانوے پچانوے چھیانوے ستانوے اٹھانوے ننانوے"
+).split()
+assert len(_UR_1_99) == 99
+
+# Urdu text may use Western digits, Urdu digits (۱۸۹۶) or Arabic ones (١٨٩٦).
+_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+# "1896ء": the mark after a year means AD, said "عیسوی".
+_UR_YEAR = re.compile(r"(?<![\d۰-۹٠-٩])([1۱١][0-9۰-۹٠-٩]{3}|[2۲٢][0۰٠][0-9۰-۹٠-٩]{2})(?![\d۰-۹٠-٩])(\s?ء)?")
+# After these words a number is a count: pages, books, people, rupees, copies.
+_UR_COUNTED = re.compile(r"\s*(?:صفحات|صفحے|کتابیں|کتب|لوگ|افراد|روپے|نسخے|سال)")
+
+
+def urdu_number(n: int) -> str:
+    """1 to 9999 in Urdu words, the way years are said."""
+    if 1 <= n <= 99:
+        return _UR_1_99[n - 1]
+    if 2000 <= n <= 2999:  # two thousand ...
+        rest = n - 2000
+        return "دو ہزار" + (f" {_UR_1_99[rest - 1]}" if rest else "")
+    hundreds, rest = divmod(n, 100)  # 1896: eighteen hundred ninety-six
+    return f"{urdu_number(hundreds)} سو" + (f" {_UR_1_99[rest - 1]}" if rest else "")
+
+
+def say_years_urdu(text: str) -> str:
+    """Spell out the years in an Urdu sentence for the voice. Counts stay."""
+
+    def swap(m: re.Match) -> str:
+        year = int(m[1].translate(_DIGITS))
+        if not 1100 <= year <= 2099 or _UR_COUNTED.match(text, m.end()):
+            return m[0]
+        return urdu_number(year) + (" عیسوی" if m[2] else "")
+
+    return _UR_YEAR.sub(swap, text)

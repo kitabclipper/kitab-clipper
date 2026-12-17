@@ -30,6 +30,18 @@ def as_known(name: str) -> str:
     return name
 
 
+# His title as Urdu and Arabic videos say and show it.
+_TITLE_IN = {"ur": "حضرت مسیح موعود علیہ السلام", "ar": "المسيح الموعود عليه السلام"}
+
+
+def in_language(name: str, language: str) -> str:
+    """The author's name for a video in `language`: his title in that
+    language, any other name as written."""
+    if name == PROMISED_MESSIAH and language in _TITLE_IN:
+        return _TITLE_IN[language]
+    return name
+
+
 # The store's "Books by ..." shelves name these authors by title; the books
 # themselves print their names.
 TAG_NAMES = {

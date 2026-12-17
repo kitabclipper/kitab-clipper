@@ -1,4 +1,8 @@
-"""Deepgram Aura-2: an online voice, read sentence by sentence.
+"""Deepgram's online voices, read sentence by sentence.
+
+Two families: Aura-2 (the first voices added) and Flux, Deepgram's newer
+voices. Flux adds Karim, an English reader with an Arabic accent who says
+Islamic names naturally, many more accents, and Usman, who reads Urdu.
 
 Needs a Deepgram API key (Settings) and an internet connection. Deepgram
 charges per character read, so every sentence is kept once read: making
@@ -23,15 +27,34 @@ from . import paths
 from .voice import Narration, for_voice, join_sentences
 
 PREFIX = "deepgram:"
+FLUX = "flux:"  # "deepgram:flux:karim"
 ENDPOINT = "https://api.deepgram.com/v1/speak"
+FLUX_ENDPOINT = "https://api.deepgram.com/v2/speak"
 RATE = 24000
 MAX_CHARS = 2000  # Deepgram's limit per request
 PRICE_PER_1000 = 0.030  # US dollars, Aura-2 pay as you go
+FLUX_PRICE_PER_1000 = 0.045  # US dollars, Flux pay as you go (December 2026)
 
-# Spending guards. A 60-second video sends about 1,100 characters, so one
-# video sending more than this means something is wrong: stop before paying.
-PER_RUN_CHARS = 3000
+# Spending guards. A full-length video (3 minutes, the most a Short may be)
+# sends about 2,700 characters, so one video sending more than this means
+# something is wrong: stop before paying.
+PER_RUN_CHARS = 6000
 DEFAULT_MONTHLY_LIMIT = 5.00  # US dollars; changeable in Settings
+
+# Flux voices, men only (the client's choice). English readers, best fit
+# first: Karim says Arabic and Urdu names naturally.
+FLUX_EN = {
+    "karim": "Arabic accent", "kamran": "Farsi accent", "rohan": "Indian accent", "naveen": "Indian accent",
+    "deepak": "Hindi accent", "rajesh": "Kannada accent", "sandip": "Nepali accent",
+    "warren": "British", "sean": "British", "colin": "British", "jack": "British", "kit": "British",
+    "rufus": "British", "tanner": "British", "conor": "Irish",
+    "jordan": "American", "cole": "American", "cliff": "American", "bruce": "American", "clark": "American",
+    "dennis": "American", "donovan": "American", "drew": "American", "elijah": "American", "marcus": "American",
+    "miles": "American", "russ": "American", "steve": "American", "wade": "American", "wes": "American",
+    "hal": "Canadian", "ross": "Australian", "hendrik": "South African", "kai": "Singaporean",
+}
+# Voices that read a book's own language, by language code.
+FLUX_NATIVE = {"ur": {"usman": "Usman (Urdu, Deepgram, online)"}}
 
 # English Aura-2 voices, male first (this app's default is a male reader).
 MALE = {
@@ -51,10 +74,18 @@ class DeepgramError(ValueError):
     """A plain-language reason the online voice could not read."""
 
 
-def voices() -> list[dict]:
-    out = [{"id": PREFIX + k, "label": f"{v} (Deepgram, online)", "group": "deepgram-m"} for k, v in MALE.items()]
+def voices(language: str = "en") -> list[dict]:
+    if language != "en":
+        return [{"id": PREFIX + FLUX + k, "label": label, "group": "native"} for k, label in FLUX_NATIVE.get(language, {}).items()]
+    out = [{"id": PREFIX + FLUX + k, "label": f"{k.capitalize()} ({accent}{', recommended' if k == 'karim' else ''})",
+            "group": "deepgram-flux"} for k, accent in FLUX_EN.items()]
+    out += [{"id": PREFIX + k, "label": f"{v} (Deepgram, online)", "group": "deepgram-m"} for k, v in MALE.items()]
     out += [{"id": PREFIX + k, "label": f"{v} (Deepgram, online)", "group": "deepgram-f"} for k, v in FEMALE.items()]
     return out
+
+
+def price_per_1000(voice_id: str) -> float:
+    return FLUX_PRICE_PER_1000 if voice_id.removeprefix(PREFIX).startswith(FLUX) else PRICE_PER_1000
 
 
 def cache_dir() -> Path:
@@ -77,7 +108,19 @@ def spent_this_month() -> int:
         return 0
 
 
-def _add_usage(chars: int) -> None:
+def spent_dollars() -> float:
+    """US dollars spent with Deepgram this calendar month, by this app.
+    Months from before Flux kept only characters, all at the Aura-2 price."""
+    try:
+        usage = json.loads(_usage_file().read_text(encoding="utf-8"))
+        if f"{_month()}$" in usage:
+            return max(0.0, float(usage[f"{_month()}$"]))
+        return dollars(int(usage.get(_month(), 0)))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return 0.0
+
+
+def _add_usage(chars: int, price: float = PRICE_PER_1000) -> None:
     f = _usage_file()
     try:
         usage = json.loads(f.read_text(encoding="utf-8"))
@@ -85,7 +128,11 @@ def _add_usage(chars: int) -> None:
             usage = {}
     except (OSError, ValueError):
         usage = {}
-    usage[_month()] = max(0, int(usage.get(_month(), 0)) + chars)
+    month = _month()
+    if f"{month}$" not in usage:  # start the dollar count from what was spent before
+        usage[f"{month}$"] = dollars(int(usage.get(month, 0)))
+    usage[month] = max(0, int(usage.get(month, 0)) + chars)
+    usage[f"{month}$"] = round(max(0.0, float(usage[f"{month}$"]) + chars / 1000 * price), 6)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(usage, indent=1), encoding="utf-8")
 
@@ -122,14 +169,27 @@ class DeepgramVoice:
     CLAUSE_PAUSE = 0.1
     SENTENCE_PAUSE = 0.25
 
-    def __init__(self, voice_id: str, key: str, opener=urllib.request.urlopen, limit: float = DEFAULT_MONTHLY_LIMIT):
+    def __init__(self, voice_id: str, key: str, opener=urllib.request.urlopen, limit: float = DEFAULT_MONTHLY_LIMIT,
+                 language: str = "en"):
         name = voice_id.removeprefix(PREFIX)
-        if name not in MALE and name not in FEMALE:
-            raise DeepgramError(f"Deepgram has no voice named {name!r}.")
+        self.language = language
+        if name.startswith(FLUX):
+            name = name.removeprefix(FLUX)
+            if language == "en" and name not in FLUX_EN:
+                raise DeepgramError(f"Deepgram has no English voice named {name!r}.")
+            if language != "en" and name not in FLUX_NATIVE.get(language, {}):
+                raise DeepgramError(f"Deepgram's voice {name!r} does not read this language.")
+            self.model = f"flux-{name}-{language}"
+            self.endpoint = FLUX_ENDPOINT
+        else:
+            if name not in MALE and name not in FEMALE:
+                raise DeepgramError(f"Deepgram has no voice named {name!r}.")
+            self.model = f"aura-2-{name}-en"
+            self.endpoint = ENDPOINT
         if not key.strip():
             raise DeepgramError("Add a Deepgram API key in Settings to use the Deepgram voices.")
         self.name = voice_id
-        self.model = f"aura-2-{name}-en"
+        self.price = price_per_1000(voice_id)
         self._key = key.strip()
         self._open = opener
         self.characters = 0  # characters sent this run (what is charged)
@@ -140,7 +200,14 @@ class DeepgramVoice:
         return cache_dir() / self.model / f"{digest}.wav"
 
     def _say(self, sentence: str) -> tuple[np.ndarray, int]:
-        text = for_voice(sentence)
+        if self.language == "ur":
+            from .years import say_years_urdu
+
+            from .say_as import apply
+
+            text = say_years_urdu(apply(sentence))  # Flux does not yet read Urdu digits as years
+        else:
+            text = for_voice(sentence)
         if len(text) > MAX_CHARS:
             raise DeepgramError("A sentence is too long for Deepgram (over 2,000 characters).")
         cached = self._cached(text)
@@ -151,18 +218,18 @@ class DeepgramVoice:
         if self.characters + len(text) > PER_RUN_CHARS:
             raise DeepgramError(
                 f"Stopped before paying: this video would send Deepgram over {PER_RUN_CHARS:,} characters, "
-                "far more than a 60-second video needs. Nothing more was charged. Try an offline voice for this book."
+                "far more than even a full-length video needs. Nothing more was charged. Try an offline voice for this book."
             )
-        if dollars(spent_this_month() + len(text)) > self.limit:
+        if spent_dollars() + len(text) / 1000 * self.price > self.limit + 1e-9:
             raise DeepgramError(
                 f"Stopped before paying: this month's Deepgram limit of ${self.limit:.2f} is reached "
-                f"(${dollars(spent_this_month()):.2f} spent). Raise it in Settings, or choose an offline voice."
+                f"(${spent_dollars():.2f} spent). Raise it in Settings, or choose an offline voice."
             )
         # Counted as spent before sending: if the answer is lost on the way
         # back, Deepgram may still have charged, so the limit stays safe.
-        _add_usage(len(text))
+        _add_usage(len(text), self.price)
         request = urllib.request.Request(
-            f"{ENDPOINT}?model={self.model}&encoding=linear16&sample_rate={RATE}&container=wav",
+            f"{self.endpoint}?model={self.model}&encoding=linear16&sample_rate={RATE}&container=wav",
             data=json.dumps({"text": text}).encode("utf-8"),
             headers={"Authorization": f"Token {self._key}", "Content-Type": "application/json"},
             method="POST",
@@ -171,10 +238,10 @@ class DeepgramVoice:
             with self._open(request, timeout=60) as response:
                 data = response.read()
         except urllib.error.HTTPError as e:
-            _add_usage(-len(text))  # refused: nothing was read, nothing charged
+            _add_usage(-len(text), self.price)  # refused: nothing was read, nothing charged
             raise DeepgramError(_explain(e.code, e.read().decode("utf-8", "replace"))) from None
         except urllib.error.URLError:
-            _add_usage(-len(text))  # never reached Deepgram
+            _add_usage(-len(text), self.price)  # never reached Deepgram
             raise DeepgramError("Deepgram could not be reached. Check the internet connection, or choose an offline voice.") from None
         except (TimeoutError, OSError):
             raise DeepgramError("Deepgram could not be reached. Check the internet connection, or choose an offline voice.") from None

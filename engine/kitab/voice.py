@@ -53,9 +53,10 @@ def for_voice(text: str) -> str:
     """What the voice is given: honorifics and years spelled out ("1896" as
     "eighteen ninety-six"), and transliteration marks (ā, ḥ, ‘) as plain
     letters. Captions keep the text as written."""
+    from .say_as import apply
     from .years import say_years
 
-    return plain_letters(say_years(speakable(text)))
+    return plain_letters(say_years(apply(speakable(text))))
 
 
 def _spoken_weight(word: str) -> float:

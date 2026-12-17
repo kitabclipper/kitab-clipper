@@ -248,6 +248,16 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
    - Post to Instagram Reels, beside TikTok and YouTube: the app presses Create, Post and Next, puts the video and caption in, and never presses Share.
    - Book lists tab: 2 to 5 books in one video (title card, a short clip per book, closing card with every cover and price), with its own posting.
 
+## 23. Deepgram Flux voices, Urdu narration and Urdu words (2026-12-16)
+
+- Deepgram's newer Flux voices (`/v2/speak`, about 4.5 US cents per 1,000 characters): 34 men's English voices, Karim (Arabic accent) first and recommended. Women's Flux voices left out at the client's request.
+- Usman (`flux-usman-ur`) reads Urdu books in their own language. Flux does not yet read Urdu digits as years, so years are written out in Urdu words first (1896ء: "اٹھارہ سو چھیانوے عیسوی"). Urdu videos name the Promised Messiah (as) by his Urdu title.
+- "Read Urdu words in an Urdu voice": in an English video, runs of Urdu script go to Usman (or, with no Deepgram key, the built-in Hindi voice reading Urdu sounds, offline). Urdu in English letters stays with the chosen voice.
+- "Say it like this" in Settings: word = how to say it, for every voice; captions keep the real spelling.
+- Spending: each voice is charged at its own price; the monthly count is kept in dollars. One video may send up to 6,000 characters (full-length videos need about 2,700).
+- Checked with Deepgram's own speech-to-text: Usman's Urdu matched the text almost word for word; Karim alone garbles Urdu script, which the Urdu-words switch fixes. Tried IPA pronunciation hints for Islamic terms: mostly worse than the voices' own reading, so none are built in.
+- No Arabic voice exists at Deepgram (Karim speaks English).
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)

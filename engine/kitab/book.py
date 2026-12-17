@@ -113,7 +113,9 @@ class Book:
         """The copy used for a video in the book's own language."""
         if self.language == "en":
             raise ValueError("This book is already in English.")
-        return replace(self, native=True)
+        from .authors import in_language
+
+        return replace(self, native=True, author=replace(self.author, value=in_language(self.author.value, self.language)))
 
     @property
     def video_language(self) -> str:

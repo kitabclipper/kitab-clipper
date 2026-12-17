@@ -395,6 +395,10 @@ def cmd_settings_set(payload: dict) -> dict:
             changes["deepgram_monthly_limit"] = round(min(1000.0, max(0.0, float(payload["deepgram_monthly_limit"]))), 2)
         except (TypeError, ValueError):
             raise ValueError("The Deepgram monthly limit must be a number of US dollars, like 5.") from None
+    if "say_as" in payload:
+        from . import say_as
+
+        changes["say_as"] = say_as.parse(payload["say_as"])
     if "post_template" in payload:
         changes["post_template"] = str(payload["post_template"]).strip()[:1500]
     if "post_tags" in payload:
@@ -451,7 +455,9 @@ def cmd_voice_samples(payload: dict) -> dict:
         if language != "en":
             raise ValueError("This book has no text in its own language to read yet.")
         lines = ["Every book carries a voice of its own.", "This one asks a question that has stayed with readers for a century."]
-    key = hashlib.sha1(" | ".join(lines).encode("utf-8")).hexdigest()[:12]
+    from . import say_as
+
+    key = hashlib.sha1((" | ".join(lines) + say_as.signature()).encode("utf-8")).hexdigest()[:12]
     out_dir = paths.DATA / "voice-samples" / key
 
     def wav_for(spec: str) -> Path:
@@ -481,7 +487,8 @@ def make_voice(spec: str, language: str = "en"):
         return plugin_voice.PluginVoice(spec)
     if spec.startswith(deepgram_voice.PREFIX):
         settings = google.load_settings()
-        return deepgram_voice.DeepgramVoice(spec, settings.get("deepgram_api_key", ""), limit=deepgram_voice.monthly_limit(settings))
+        return deepgram_voice.DeepgramVoice(spec, settings.get("deepgram_api_key", ""), limit=deepgram_voice.monthly_limit(settings),
+                                            language=language)
     return KokoroVoice(spec, lang=kokoro_lang(language))
 
 
@@ -493,7 +500,10 @@ def cmd_voices(language: str = "en") -> list[dict]:
         from . import plugin_voice
 
         own = NATIVE_VOICES.get(language, ("", {}))[1]
-        return plugin_voice.available() + [{"id": v, "label": label, "group": "native"} for v, label in own.items()]
+        from . import deepgram_voice
+
+        online = deepgram_voice.voices(language) if google.load_settings().get("deepgram_api_key") else []
+        return plugin_voice.available() + online + [{"id": v, "label": label, "group": "native"} for v, label in own.items()]
 
     # English voices only for now; the "santa" voices are a seasonal novelty.
     plain = [v for v in voice_names() if v[:2] in ("af", "am", "bf", "bm") and "santa" not in v]
@@ -506,6 +516,21 @@ def cmd_voices(language: str = "en") -> list[dict]:
 
     online = deepgram_voice.voices() if google.load_settings().get("deepgram_api_key") else []
     return plugin_voice.available() + built_in + online
+
+
+def deepgram_note(voice) -> list[str]:
+    """What Deepgram read for this video, and roughly what it cost."""
+    from . import deepgram_voice
+    from .mixed_voice import MixedVoice
+
+    parts = [voice.main, voice._urdu] if isinstance(voice, MixedVoice) else [voice]
+    online = [v for v in parts if isinstance(v, deepgram_voice.DeepgramVoice)]
+    if not online:
+        return []
+    sent = sum(v.characters for v in online)
+    cost = sum(v.characters / 1000 * v.price for v in online)
+    return [f"Read online by Deepgram: {sent:,} characters, about ${cost:.2f}." if sent
+            else "Read by Deepgram earlier and reused, so nothing was charged this time."]
 
 
 def _table_options(raw: str) -> dict:
@@ -531,19 +556,16 @@ def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover"
     native = language == "native"
     video_language = load_book(book_id, check_cover=False).language if native else "en"
     voice = None if own else make_voice(voice_name, video_language)
+    if voice is not None and video_language == "en" and _table_options(table).get("urdu_words"):
+        from .mixed_voice import MixedVoice
+
+        voice = MixedVoice(voice)
     result = make_video(book_id, length, voice, on_progress=lambda s: _emit({"progress": s}),
                         layout=layout, motion=motion, outro=outro_opts, recording=own, native=native,
                         opening=(settings.get("bookcase_style", "drawn") if opening == "on" else None),
                         shelves_style=settings.get("bookcase_style", "drawn"),
                         table_options=_table_options(table))
-    from . import deepgram_voice
-
-    if isinstance(voice, deepgram_voice.DeepgramVoice):
-        sent = voice.characters
-        cost = sent / 1000 * deepgram_voice.PRICE_PER_1000
-        result.warnings.append(
-            f"Read online by Deepgram: {sent:,} characters, about ${cost:.2f}." if sent
-            else "Read by Deepgram earlier and reused, so nothing was charged this time.")
+    result.warnings += deepgram_note(voice)
     return {
         "video": str(result.video),
         "seconds": round(result.seconds, 1),
@@ -681,11 +703,16 @@ def cmd_render_list(payload: dict) -> dict:
     lists.check([str(b) for b in payload.get("books") or []], int(payload.get("per_book", 20)))
     _emit({"progress": "Loading the voice"})
     voice = make_voice(voice_name, "en")
+    if (payload.get("table") or {}).get("urdu_words"):
+        from .mixed_voice import MixedVoice
+
+        voice = MixedVoice(voice)
     result = lists.make_list_video([str(b) for b in payload["books"]], str(payload.get("title", "")), voice,
                                    int(payload.get("per_book", 20)), str(payload.get("layout", "cover")),
                                    str(payload.get("motion", "gentle")), _table_options(json.dumps(payload.get("table") or {})),
                                    on_progress=lambda s: _emit({"progress": s}))
-    return {"video": str(result.video), "seconds": round(result.seconds, 1), "warnings": result.warnings, "texts": result.texts}
+    return {"video": str(result.video), "seconds": round(result.seconds, 1), "warnings": result.warnings + deepgram_note(voice),
+            "texts": result.texts}
 
 
 def cmd_author_from_pictures(payload: dict) -> dict:
