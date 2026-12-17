@@ -50,9 +50,12 @@ _SENTENCE_END = re.compile(r"[.!?۔؟।]['\"”’)]*$")
 
 
 def for_voice(text: str) -> str:
-    """What the voice is given: honorifics spelled out, and transliteration
-    marks (ā, ḥ, ‘) as plain letters. Captions keep the text as written."""
-    return plain_letters(speakable(text))
+    """What the voice is given: honorifics and years spelled out ("1896" as
+    "eighteen ninety-six"), and transliteration marks (ā, ḥ, ‘) as plain
+    letters. Captions keep the text as written."""
+    from .years import say_years
+
+    return plain_letters(say_years(speakable(text)))
 
 
 def _spoken_weight(word: str) -> float:
