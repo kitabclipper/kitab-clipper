@@ -166,6 +166,29 @@ def trim_to_budget(sentences: list[str], max_words: int) -> list[str]:
     return kept
 
 
+def _title_words(text: str) -> list[str]:
+    """Lower-case words, "&" read as "and", brackets and punctuation dropped."""
+    text = re.sub(r"\([^)]*\)", " ", text.replace("&", " and "))
+    return re.findall(r"[^\W_]+", text.lower())
+
+
+def drop_title_heading(sentences: list[str], title: str) -> list[str]:
+    """Store blurbs sometimes open with the title as a heading
+    ("ISLAM & HUMAN RIGHTS"). The intro has just read the title, so a first
+    line that only repeats it is left out. Only a line with no full stop,
+    and only when its words are the title's (all of them, or most of a long
+    title), so a real first sentence is never lost."""
+    if not sentences:
+        return sentences
+    first = sentences[0].strip()
+    if first.endswith((".", "!", "?", "۔", "؟")):
+        return sentences
+    heading, words = _title_words(first), _title_words(title)
+    if heading and words and (heading == words or (len(heading) >= 3 and heading == words[: len(heading)])):
+        return sentences[1:]
+    return sentences
+
+
 def build_script(book: Book, length_seconds: int, words_per_second: float = WORDS_PER_SECOND, reserve: float = 0.0) -> Script:
     # The app offers LENGTHS for one book; a book list makes shorter clips.
     if not 10 <= length_seconds <= LENGTHS[-1]:
@@ -173,6 +196,6 @@ def build_script(book: Book, length_seconds: int, words_per_second: float = WORD
 
     intro = build_intro(book)
     budget = int((length_seconds - TAIL_SECONDS - reserve) * words_per_second) - word_count(" ".join(intro))
-    sentences = split_sentences(book.narration_blurb().value)
+    sentences = drop_title_heading(split_sentences(book.narration_blurb().value), book.narration_title().value)
     kept = trim_to_budget(sentences, max(budget, 0))
     return Script(intro=intro, sentences=tuple(kept), dropped=len(sentences) - len(kept))

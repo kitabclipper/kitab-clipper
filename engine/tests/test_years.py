@@ -29,3 +29,27 @@ class Years(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TitleHeading(unittest.TestCase):
+    def test_heading_that_repeats_the_title_is_skipped(self):
+        from kitab.script import drop_title_heading
+
+        body = "This concisely written text presents the teachings of Islam."
+        self.assertEqual(drop_title_heading(["ISLAM & HUMAN RIGHTS", body], "Islam and Human Rights (Hardcover)"), [body])
+        # A real first sentence that starts with the title stays.
+        kept = ["Signs of the Living God is comprised of two short essays.", body]
+        self.assertEqual(drop_title_heading(kept, "Signs Of The Living God"), kept)
+        # A heading that is not the title stays.
+        other = ["ABOUT THE AUTHOR", body]
+        self.assertEqual(drop_title_heading(other, "Islam and Human Rights"), other)
+
+    def test_in_the_real_script(self):
+        from kitab import paths
+        from kitab.book import load_book
+        from kitab.script import build_script
+
+        if not (paths.BOOKS / "islam-and-human-rights-hardcover").exists():
+            self.skipTest("needs that book in the library")
+        script = build_script(load_book("islam-and-human-rights-hardcover", check_cover=False), 45)
+        self.assertNotIn("ISLAM & HUMAN RIGHTS", script.text)
