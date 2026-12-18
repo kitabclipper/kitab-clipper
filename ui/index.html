@@ -73,6 +73,9 @@
         </fieldset>
         <div class="field">
           <label for="list-voice">Voice</label>
+          <input type="search" id="list-voice-search" class="voice-search" placeholder="Search voices: a name, an accent, Deepgram…"
+                 aria-label="Search voices" aria-controls="list-voice" aria-describedby="list-voice-search-note" autocomplete="off" spellcheck="false">
+          <p class="fine-print voice-search-note" id="list-voice-search-note" role="status" aria-live="polite"></p>
           <select id="list-voice" disabled><option>Loading voices…</option></select>
         </div>
         <p class="fine-print" id="list-estimate">Starts with the title read over all the covers, then each book's title and the start of its blurb, and ends with every cover, its price and where to find them.</p>
@@ -284,6 +287,9 @@
 
             <div class="field">
               <label for="voice-select">Voice</label>
+              <input type="search" id="voice-search" class="voice-search" placeholder="Search voices: a name, an accent, Deepgram…"
+                     aria-label="Search voices" aria-controls="voice-select" aria-describedby="voice-search-note" autocomplete="off" spellcheck="false">
+              <p class="fine-print voice-search-note" id="voice-search-note" role="status" aria-live="polite"></p>
               <div class="voice-row">
                 <select id="voice-select" disabled><option>Loading voices…</option></select>
                 <button type="button" class="btn play-btn" id="voice-play" aria-label="Play a sample of this voice">Play</button>

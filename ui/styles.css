@@ -633,3 +633,18 @@ fieldset.field > legend, .blurb-head label { font-weight: 600; font-size: 13px; 
 .lists .result { max-width: 1100px; margin-top: 28px; }
 .list-post-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 6px; }
 @media (max-width: 760px) { .lists-grid { grid-template-columns: 1fr; } }
+
+/* Voice search: a box above the voice dropdown that narrows it. */
+.voice-search {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  width: 100%;
+}
+.voice-search:focus-visible { outline: 2px solid var(--gilt); outline-offset: 2px; }
+.voice-search-note { margin: 0; min-height: 0; }
+.voice-search-note:empty { display: none; }

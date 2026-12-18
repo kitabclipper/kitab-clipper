@@ -328,12 +328,83 @@ async function loadVoices() {
   select.value = localStorage.getItem(voiceKey()) ?? fallback;
   if (!select.value) select.value = fallback;
   select.disabled = false;
+  state.voiceSearch?.main();
   updateVideoLanguageNote();
   updateOwnVoice();
   $("voice-play").hidden = usingOwnVoice();
 }
 
 $("voice-select").addEventListener("change", (e) => localStorage.setItem(voiceKey(), e.target.value));
+
+// ---------- Voice search ----------
+// A dropdown cannot hold a search box, so a box above it narrows the list:
+// every word typed must appear in the voice's name, accent or group
+// ("karim", "british deepgram"). The chosen voice always stays in the list,
+// so filtering never changes which voice is used.
+
+function voiceMatches(option, terms) {
+  const words = `${option.textContent} ${option.closest("optgroup")?.label ?? ""}`.toLowerCase();
+  return terms.every((t) => words.includes(t));
+}
+
+// Narrows the list and returns the first matching voice (or null).
+function filterVoices(select, query, note) {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  let total = 0;
+  let first = null;
+  for (const group of select.querySelectorAll("optgroup")) {
+    let any = false;
+    for (const option of group.querySelectorAll("option")) {
+      total += 1;
+      const match = voiceMatches(option, terms);
+      if (match) {
+        shown += 1;
+        first ??= option;
+      }
+      option.hidden = !(match || option.selected);
+      any ||= !option.hidden;
+    }
+    group.hidden = !any;
+  }
+  if (!terms.length) note.textContent = "";
+  else if (!shown) note.textContent = "No voice matches. Try a name (Karim), an accent (British, Indian) or Deepgram.";
+  else note.textContent = `${shown} of ${total} voices match. Enter picks the first.`;
+  return terms.length ? first : null;
+}
+
+function wireVoiceSearch(searchId, selectId, noteId) {
+  const search = $(searchId);
+  const select = $(selectId);
+  const note = $(noteId);
+  const run = () => filterVoices(select, search.value, note);
+  search.addEventListener("input", run);
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && search.value) {
+      e.preventDefault();
+      e.stopPropagation(); // clear the search, not close a dialog
+      search.value = "";
+      run();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const option = run();
+      if (option && option.value !== select.value) {
+        select.value = option.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        run();
+        note.textContent = `Chosen: ${option.textContent}.`;
+      }
+    }
+  });
+  select.addEventListener("change", run);
+  return run;
+}
+
+// Kept on state so the loaders, defined earlier, can call them at any time.
+state.voiceSearch = {
+  main: wireVoiceSearch("voice-search", "voice-select", "voice-search-note"),
+  list: wireVoiceSearch("list-voice-search", "list-voice", "list-voice-search-note"),
+};
 
 // ---------- Hear the voices (a sample of any voice before choosing it) ----------
 
@@ -2601,6 +2672,7 @@ async function loadListVoices() {
     if (!select.value) select.value = voices[0]?.id ?? "";
     select.disabled = false;
     listState.voicesLoaded = true;
+    state.voiceSearch?.list();
   } catch (err) {
     select.replaceChildren(el("option", { textContent: "Voices unavailable" }));
     $("list-progress").textContent = `The voices could not be loaded: ${err}`;
