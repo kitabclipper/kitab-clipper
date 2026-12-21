@@ -81,6 +81,7 @@
         <p class="fine-print" id="list-estimate">Starts with the title read over all the covers, then each book's title and the start of its blurb, and ends with every cover, its price and where to find them.</p>
         <button type="button" class="btn btn-primary btn-wide" id="list-render" disabled>Make list video</button>
         <p class="progress" id="list-progress" role="status" aria-live="polite"></p>
+        <p class="fine-print" id="list-left"></p>
       </div>
     </div>
 
@@ -95,12 +96,13 @@
       <div class="post-panel" aria-labelledby="list-post-heading">
         <h4 id="list-post-heading" class="col-label">Post it</h4>
         <p class="fine-print">Opens the site's upload page in a window here, puts the video and words in, and leaves the last press to you.</p>
-        <label class="field post-text"><span>Caption <em>(TikTok and Instagram)</em></span><textarea rows="8" id="list-caption" spellcheck="true"></textarea></label>
+        <label class="field post-text"><span>Caption <em>(TikTok, Instagram and WhatsApp)</em></span><textarea rows="8" id="list-caption" spellcheck="true"></textarea></label>
         <label class="field post-text"><span>YouTube title</span><input id="list-yt-title" maxlength="100"></label>
         <label class="field post-text"><span>YouTube description</span><textarea rows="6" id="list-yt-description" spellcheck="true"></textarea></label>
         <div class="list-post-buttons">
           <button type="button" class="btn btn-primary list-post-btn" data-site="tiktok">Post to TikTok</button>
           <button type="button" class="btn btn-primary list-post-btn" data-site="instagram">Post to Instagram Reels</button>
+          <button type="button" class="btn btn-primary list-post-btn" data-site="whatsapp">Post to WhatsApp</button>
           <button type="button" class="btn btn-primary list-post-btn" data-site="youtube">Post to YouTube</button>
         </div>
         <p class="post-status" id="list-post-status" role="status" aria-live="polite"></p>
@@ -203,31 +205,60 @@
           <section class="setup" aria-labelledby="setup-heading">
             <h3 id="setup-heading" class="section-label">Make a video</h3>
 
+            <section class="setup-group" aria-labelledby="group-length">
+              <h4 id="group-length">Length</h4>
             <fieldset class="lengths video-language" id="language-choice" hidden>
               <legend>Language of the video</legend>
               <label><input type="radio" name="video-language" value="en" checked><span>English, translated</span></label>
               <label><input type="radio" name="video-language" value="native"><span id="native-label">Its own language</span></label>
             </fieldset>
             <p class="fine-print layout-note" id="language-note" hidden></p>
-
             <fieldset class="lengths">
-              <legend>Length</legend>
+              <legend class="visually-hidden">Length</legend>
               <label><input type="radio" name="length" value="30"><span>30 seconds</span></label>
               <label><input type="radio" name="length" value="45"><span>45 seconds</span></label>
               <label><input type="radio" name="length" value="60"><span>60 seconds</span></label>
               <label><input type="radio" name="length" value="180" checked><span>Full blurb</span></label>
             </fieldset>
             <p class="fine-print layout-note" id="length-note">The whole blurb, with nothing left out: the video is as long as the book needs, up to 3 minutes (the longest a YouTube Short can be). Longer videos take longer to make.</p>
+            </section>
 
-            <fieldset class="lengths layouts" aria-describedby="layout-note">
-              <legend>Pictures</legend>
-              <label><input type="radio" name="layout" value="cover" checked><span>Cover only</span></label>
-              <label><input type="radio" name="layout" value="behind"><span>Behind the cover</span></label>
-              <label><input type="radio" name="layout" value="scenes"><span>Full scenes</span></label>
-              <label><input type="radio" name="layout" value="tablescenes"><span>Table and scenes</span></label>
-              <label><input type="radio" name="layout" value="table"><span>On a table</span></label>
+            <section class="setup-group" aria-labelledby="group-look">
+              <h4 id="group-look">Look</h4>
+            <fieldset class="lengths layouts looks" aria-describedby="layout-note">
+              <legend class="visually-hidden">Look</legend>
+              <label class="look"><input type="radio" name="layout" value="cover" checked><span><img src="looks/cover.jpg" alt="" width="90" height="160">Cover only</span></label>
+              <label class="look"><input type="radio" name="layout" value="behind"><span><img src="looks/behind.jpg" alt="" width="90" height="160">Behind the cover</span></label>
+              <label class="look"><input type="radio" name="layout" value="scenes"><span><img src="looks/scenes.jpg" alt="" width="90" height="160">Full scenes</span></label>
+              <label class="look"><input type="radio" name="layout" value="tablescenes"><span><img src="looks/tablescenes.jpg" alt="" width="90" height="160">Table and scenes</span></label>
+              <label class="look"><input type="radio" name="layout" value="table"><span><img src="looks/table.jpg" alt="" width="90" height="160">On a table</span></label>
             </fieldset>
             <p class="fine-print layout-note" id="layout-note"></p>
+
+            <fieldset class="lengths" id="background-options" aria-describedby="background-note">
+              <legend>Background</legend>
+              <label><input type="radio" name="cover-background" value="blur" checked><span id="background-still">Blurred cover</span></label>
+              <label><input type="radio" name="cover-background" value="library"><span>Moving library</span></label>
+            </fieldset>
+            <p class="fine-print layout-note" id="background-note"></p>
+
+            <fieldset class="lengths" id="stock-options" aria-describedby="stock-note">
+              <legend>Scenes show</legend>
+              <label><input type="radio" name="stock" value="pictures" checked><span>Pictures that fit the words</span></label>
+              <label><input type="radio" name="stock" value="library"><span>Library videos</span></label>
+            </fieldset>
+            <p class="fine-print layout-note" id="stock-note">Library videos are slow moving shots inside libraries, instead of pictures that follow the words. Add your own clips under Pictures.</p>
+
+            <details class="more-options">
+              <summary>More look options</summary>
+            <fieldset class="lengths motions" aria-describedby="motion-note">
+              <legend>Movement</legend>
+              <label><input type="radio" name="motion" value="off"><span>Still</span></label>
+              <label><input type="radio" name="motion" value="gentle" checked><span>Gentle</span></label>
+              <label><input type="radio" name="motion" value="strong"><span>Strong</span></label>
+              <label><input type="radio" name="motion" value="fast"><span>Fast</span></label>
+            </fieldset>
+            <p class="fine-print layout-note" id="motion-note">Pictures zoom and drift (Ken Burns). Fast makes a bigger, quicker move. The cover is always seen whole.</p>
 
             <fieldset class="lengths" id="book-pictures-options" aria-describedby="book-pictures-note">
               <legend>The book's pictures</legend>
@@ -257,34 +288,16 @@
               <p class="fine-print layout-note" id="table-light-note">A soft band of light slides across the cover every 9 seconds. It changes how the cover looks while it passes, so it stays off unless you choose it.</p>
             </div>
 
-            <fieldset class="lengths motions" aria-describedby="motion-note">
-              <legend>Movement</legend>
-              <label><input type="radio" name="motion" value="off"><span>Still</span></label>
-              <label><input type="radio" name="motion" value="gentle" checked><span>Gentle</span></label>
-              <label><input type="radio" name="motion" value="strong"><span>Strong</span></label>
-              <label><input type="radio" name="motion" value="fast"><span>Fast</span></label>
-            </fieldset>
-            <p class="fine-print layout-note" id="motion-note">Pictures zoom and drift (Ken Burns). Fast makes a bigger, quicker move. The cover is always seen whole.</p>
-
-            <fieldset class="lengths" id="background-options" aria-describedby="background-note">
-              <legend>Background</legend>
-              <label><input type="radio" name="cover-background" value="blur" checked><span id="background-still">Blurred cover</span></label>
-              <label><input type="radio" name="cover-background" value="library"><span>Moving library</span></label>
-            </fieldset>
-            <p class="fine-print layout-note" id="background-note"></p>
-
             <label class="check-field">
               <input type="checkbox" id="opening-check" checked aria-describedby="opening-note">
               <span>Open with the book coming off a bookcase</span>
             </label>
             <p class="fine-print layout-note" id="opening-note">About 2 seconds while the title is read; the video stays the same length. The cover is the real one, only moved.</p>
+            </details>
+            </section>
 
-            <label class="check-field">
-              <input type="checkbox" id="outro-check" checked aria-describedby="outro-note">
-              <span>End with an outro</span>
-            </label>
-            <p class="fine-print layout-note" id="outro-note"></p>
-
+            <section class="setup-group" aria-labelledby="group-sound">
+              <h4 id="group-sound">Sound</h4>
             <div class="field">
               <label for="voice-select">Voice</label>
               <input type="search" id="voice-search" class="voice-search" placeholder="Search voices: a name, an accent, Deepgram…"
@@ -298,12 +311,6 @@
             </div>
             <button type="button" class="btn btn-quiet compare-voices" id="compare-voices">Hear all the voices</button>
 
-            <label class="check-field">
-              <input type="checkbox" id="urdu-words" aria-describedby="urdu-words-note">
-              <span>Read Urdu words in an Urdu voice</span>
-            </label>
-            <p class="fine-print layout-note" id="urdu-words-note">For English videos with a few words in Urdu script: those words are read by Usman (Deepgram) when a Deepgram key is saved, otherwise by the built-in Hindi voice, offline. Urdu written in English letters stays with the chosen voice. Also used for book lists.</p>
-
             <div class="own-voice" id="own-voice" hidden>
               <p class="own-voice-status" id="own-voice-status" role="status"></p>
               <audio id="own-voice-audio" controls preload="none" hidden></audio>
@@ -313,8 +320,46 @@
               </div>
             </div>
 
+            <label class="check-field">
+              <input type="checkbox" id="urdu-words" aria-describedby="urdu-words-note">
+              <span>Read Urdu words in an Urdu voice</span>
+            </label>
+            <p class="fine-print layout-note" id="urdu-words-note">For English videos with a few words in Urdu script: those words are read by Usman (Deepgram) when a Deepgram key is saved, otherwise by the built-in Hindi voice, offline. Urdu written in English letters stays with the chosen voice. Also used for book lists.</p>
+
+            <label class="check-field">
+              <input type="checkbox" id="poem-check" aria-describedby="poem-note">
+              <span>Play a poem quietly behind the voice</span>
+            </label>
+            <p class="fine-print layout-note" id="poem-note">Each video starts at a different line of the recording, picked at random. Also used for book lists.</p>
+            <div class="own-voice" id="poem-options" hidden>
+              <p class="own-voice-status" id="poem-status" role="status"></p>
+              <audio id="poem-audio" controls preload="none" hidden></audio>
+              <fieldset class="lengths" id="poem-levels" hidden>
+                <legend>Poem volume</legend>
+                <label><input type="radio" name="poem-level" value="quiet"><span>Very low</span></label>
+                <label><input type="radio" name="poem-level" value="low" checked><span>Low</span></label>
+                <label><input type="radio" name="poem-level" value="medium"><span>Medium</span></label>
+              </fieldset>
+              <div class="own-voice-actions">
+                <button type="button" class="btn" id="poem-file-btn">Choose the recording…</button>
+                <button type="button" class="btn btn-quiet" id="poem-remove-btn" hidden>Remove</button>
+              </div>
+            </div>
+            </section>
+
+            <section class="setup-group" aria-labelledby="group-ending">
+              <h4 id="group-ending">Ending</h4>
+            <label class="check-field">
+              <input type="checkbox" id="outro-check" checked aria-describedby="outro-note">
+              <span>End with an outro</span>
+            </label>
+            <p class="fine-print layout-note" id="outro-note"></p>
+            </section>
+
+            <p class="fine-print" id="render-estimate"></p>
             <button type="button" class="btn btn-primary btn-wide" id="render-btn">Make full-length video</button>
             <p class="progress" id="render-progress" role="status" aria-live="polite"></p>
+            <p class="fine-print" id="render-left"></p>
           </section>
 
           <details class="history" id="history">
@@ -325,6 +370,7 @@
           <section class="blurb" aria-labelledby="blurb-heading">
             <h3 id="blurb-heading" class="section-label">What will be read</h3>
             <p class="fine-print">An estimate before recording. The final video may keep one sentence more or fewer.</p>
+            <button type="button" class="btn btn-small" id="fix-text-btn">Fix the text</button>
             <div class="spoken" id="spoken-preview"></div>
           </section>
         </div>
@@ -333,6 +379,10 @@
           <h3 id="result-heading" class="section-label">Video</h3>
           <div class="player-frame"><video id="player" controls preload="metadata"></video></div>
           <ul class="warnings" id="result-warnings" hidden></ul>
+          <div class="own-voice" id="resay-note" hidden>
+            <p class="own-voice-status" id="resay-text"></p>
+            <div class="own-voice-actions"><button type="button" class="btn" id="resay-btn">Make it again</button></div>
+          </div>
           <div class="used" id="result-pictures" hidden>
             <p class="col-label">Stock pictures in this video</p>
             <ul class="thumbs" id="result-thumbs"></ul>
@@ -370,6 +420,19 @@
                   <textarea rows="6" data-field="caption" data-site="instagram" spellcheck="true"></textarea>
                 </label>
                 <button type="button" class="btn btn-quiet btn-small copy-btn" data-copy="caption" data-site="instagram">Copy caption</button>
+              </div>
+              <div class="post-site" data-site="whatsapp">
+                <div class="post-site-head">
+                  <button type="button" class="btn btn-primary post-btn" data-site="whatsapp">Post to WhatsApp</button>
+                  <label class="check-field posted-check"><input type="checkbox" data-site="whatsapp"><span>Posted</span></label>
+                </div>
+                <p class="post-status" data-site="whatsapp" role="status" aria-live="polite"></p>
+                <label class="field post-text">
+                  <span>Message</span>
+                  <textarea rows="6" data-field="caption" data-site="whatsapp" spellcheck="true"></textarea>
+                </label>
+                <button type="button" class="btn btn-quiet btn-small copy-btn" data-copy="caption" data-site="whatsapp">Copy message</button>
+                <p class="fine-print">Link your phone the first time, then open the chat to send it to. You press Send. Long videos go as a smaller copy, because WhatsApp takes up to 16 MB.</p>
               </div>
               <div class="post-site" data-site="youtube">
                 <div class="post-site-head">
@@ -494,12 +557,34 @@
       <ul class="picture-grid" id="own-grid"></ul>
     </section>
 
+    <section aria-labelledby="library-videos-heading">
+      <div class="pictures-section-head">
+        <h3 id="library-videos-heading" class="section-label">Your library videos</h3>
+        <button type="button" class="btn" id="add-library-videos">Add library videos</button>
+      </div>
+      <p class="progress" id="library-videos-status" role="status" aria-live="polite"></p>
+      <p class="fine-print" id="library-videos-empty">None yet, so the app films its own library photos. Add clips of the inside of a library, with no people in them, that you have the rights to use. MP4, MOV or WebM.</p>
+      <ul class="library-videos" id="library-videos-list"></ul>
+    </section>
+
     <section aria-labelledby="pack-heading">
       <h3 id="pack-heading" class="section-label">Built in</h3>
       <p class="fine-print">Free to use: CC0 or public domain, checked for people and unsuitable images. Open any picture to see it large, with its source, and hold it back from your videos.</p>
       <p class="muted" id="pack-empty" hidden>The built-in pack is missing from this copy of Kitab Clipper.</p>
       <ul class="picture-grid pack" id="pack-grid"></ul>
     </section>
+  </dialog>
+
+  <dialog class="add-dialog" id="resay-dialog" aria-labelledby="resay-heading">
+    <h2 id="resay-heading">Make these videos again?</h2>
+    <p class="fine-print">They say a word from “Say it like this”, and were made before its sound changed. Each is made again with the choices it had.</p>
+    <ul class="resay-list" id="resay-list"></ul>
+    <p class="fine-print" id="resay-cost"></p>
+    <p class="progress" id="resay-progress" role="status" aria-live="polite"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-quiet" id="resay-close">Not now</button>
+      <button type="button" class="btn btn-primary" id="resay-go">Make them again</button>
+    </div>
   </dialog>
 
   <dialog class="viewer-dialog" id="viewer-dialog" aria-labelledby="viewer-title">
@@ -571,7 +656,14 @@
 
   <dialog class="add-dialog" id="settings-dialog" aria-labelledby="settings-heading">
     <form id="settings-form" method="dialog" novalidate>
-      <h2 id="settings-heading">Settings</h2>
+      <div class="dialog-bar">
+        <div class="dialog-bar-row">
+          <h2 id="settings-heading">Settings</h2>
+          <button type="button" class="btn btn-quiet" id="settings-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="settings-save">Save and close</button>
+        </div>
+        <p class="form-error" id="settings-error" role="alert" hidden></p>
+      </div>
       <p class="fine-print">Saved on this computer only, inside the Kitab Clipper folder.</p>
 
       <label class="field">
@@ -660,6 +752,25 @@
       </label>
       <p class="fine-print field-note" id="imagegen-spent" hidden></p>
 
+      <div class="field update-field" role="group" aria-labelledby="claude-label">
+        <span id="claude-label">Use it from Claude</span>
+        <p class="fine-print field-note">Teaches Claude Code, or the Code tab of the Claude desktop app, to make videos for you when you ask, such as “make a 60 second video of Signs of the Living God”. It uses this copy of Kitab Clipper.</p>
+        <details class="more-options">
+          <summary>How it works and what to say</summary>
+          <ol class="fine-print">
+            <li>Press Add to Claude. Two small files of instructions are copied to where Claude on this computer looks for skills.</li>
+            <li>Start a new session in Claude Code or the Code tab. The Claude website and phone app can't reach this computer.</li>
+            <li>Ask in your own words: “What books do I have?”, “Make a video of these three books”, “It says this name wrong”, “Write the WhatsApp message”.</li>
+          </ol>
+          <p class="fine-print">Claude runs the same engine as this app, so its videos show up here too. It asks before using a voice that costs money, shows you corrections before saving them, and never posts for you.</p>
+        </details>
+        <div class="update-actions">
+          <button type="button" class="btn" id="claude-btn">Add to Claude</button>
+          <button type="button" class="btn btn-quiet" id="claude-remove" hidden>Remove</button>
+        </div>
+        <p class="fine-print field-note" id="claude-status" role="status" aria-live="polite"></p>
+      </div>
+
       <div class="field update-field" role="group" aria-labelledby="updates-label">
         <span id="updates-label">Updates</span>
         <p class="fine-print field-note" id="update-version"></p>
@@ -685,12 +796,6 @@
         <p class="fine-print field-note" id="uninstall-status" role="status" aria-live="polite"></p>
       </div>
 
-      <p class="form-error" id="settings-error" role="alert" hidden></p>
-
-      <div class="dialog-actions">
-        <button type="button" class="btn btn-quiet" id="settings-cancel">Cancel</button>
-        <button type="submit" class="btn btn-primary" id="settings-save">Save settings</button>
-      </div>
     </form>
   </dialog>
 </body>

@@ -1,5 +1,5 @@
 """What goes with a video when it is posted: TikTok's and Instagram's
-captions, YouTube's title and description. Built from the book's own details with a template
+captions, YouTube's title and description, WhatsApp's message. Built from the book's own details with a template
 from Settings. Nothing here invents facts about the book: the title, author,
 link and the blurb's opening sentence are used exactly as stored.
 
@@ -17,7 +17,7 @@ from . import paths
 from .book import Book, load_book
 from .script import split_sentences
 
-SITES = ("tiktok", "youtube", "instagram")
+SITES = ("tiktok", "youtube", "instagram", "whatsapp")
 DEFAULT_TEMPLATE = "{title} {by} {author}\n\n{hook}\n\nFind it at {link}\n\n{tags}"
 DEFAULT_TAGS = "#books #booktok #reading #amibookstore"
 PLACEHOLDERS = ("{title}", "{by}", "{author}", "{hook}", "{link}", "{tags}")
@@ -28,6 +28,8 @@ IG_MAX = 2200           # Instagram's caption limit
 IG_MAX_TAGS = 30        # Instagram refuses a caption with more hashtags
 YT_DESC_MAX = 5000      # YouTube's description limit
 HOOK_MAX = 220
+WA_MAX = 1024           # WhatsApp's limit for the words under a video
+WA_VIDEO_BYTES = 15_500_000  # WhatsApp takes videos up to 16 MB
 
 
 def hook(book: Book) -> str:
@@ -83,11 +85,34 @@ def texts(book: Book, template: str = "", tags: str = "") -> dict:
     return {
         "tiktok": {"caption": _clip(fill(template, values), TIKTOK_MAX)},
         "instagram": {"caption": _clip(fill(template, {**values, "tags": " ".join(tags.split()[:IG_MAX_TAGS])}), IG_MAX)},
+        # Hashtags do nothing in a chat, so they are left out.
+        "whatsapp": {"caption": _clip(fill(template, {**values, "tags": ""}), WA_MAX)},
         "youtube": {
             "title": _clip(no_angles(yt_title), YT_TITLE_MAX),
             "description": _clip(no_angles(fill(template, {**values, "tags": (tags + " #Shorts").strip()})), YT_DESC_MAX),
         },
     }
+
+
+def whatsapp_copy(video):
+    """The video itself when it is small enough for WhatsApp, else a smaller
+    copy beside it (kept, and made again only when the video changes)."""
+    from . import machine
+    from .render import _run, probe_duration
+
+    if video.stat().st_size <= WA_VIDEO_BYTES:
+        return video
+    out = video.with_name(video.stem + "-whatsapp.mp4")
+    if out.exists() and out.stat().st_mtime >= video.stat().st_mtime:
+        return out
+    # A little under the limit: the sound, the container, and room for the encoder to drift.
+    rate = int(min(4_000_000, WA_VIDEO_BYTES * 8 * 0.93 / probe_duration(video) - 128_000))
+    fresh = out.with_name(out.stem + "-new.mp4")
+    _run([str(paths.FFMPEG), "-y", "-hide_banner", "-loglevel", "error", "-i", str(video), "-vf", "scale=720:-2:flags=lanczos",
+          "-c:v", "libx264", "-preset", "faster", "-b:v", str(rate), "-maxrate", str(int(rate * 1.2)), "-bufsize", str(rate * 2),
+          *machine.encoder_limits(), "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(fresh)])
+    fresh.replace(out)
+    return out
 
 
 # ---------- Where each video was posted ----------

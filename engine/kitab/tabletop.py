@@ -25,7 +25,6 @@ is not focused on.
 from __future__ import annotations
 
 import math
-import os
 import random
 import subprocess
 import threading
@@ -35,7 +34,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
-from . import bookcase, paths
+from . import bookcase, machine, paths
 
 W, H, FPS = 1080, 1920, 30
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -600,7 +599,7 @@ def make_clip(scene: Scene, out: Path, workers: int | None = None) -> Path:
     shared out between a few threads, each with its own encoder, and the
     pieces joined at the end (no re-encoding)."""
     frames = max(1, round(scene.seconds * FPS))
-    workers = workers or max(1, min(4, (os.cpu_count() or 2) // 2))
+    workers = workers or machine.workers()
     bounds = [round(frames * k / workers) for k in range(workers + 1)]
     parts = [out.with_name(f"{out.stem}-part{k}.mp4") for k in range(workers)]
     errors: list[str] = []

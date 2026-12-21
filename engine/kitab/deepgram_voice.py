@@ -200,6 +200,7 @@ def _explain(code: int, body: str) -> str:
 
 
 class DeepgramVoice:
+    timing = "deepgram"  # timed apart from the built-in voices (see machine.py)
     CLAUSE_PAUSE = 0.1
     SENTENCE_PAUSE = 0.25
 

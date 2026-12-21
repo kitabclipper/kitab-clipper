@@ -118,8 +118,8 @@ async function loadLibrary(selectId) {
   if (next) selectBook(next.book_id);
 }
 
-const POST_SITES = ["tiktok", "instagram", "youtube"];
-const SITE_NAMES = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube" };
+const POST_SITES = ["tiktok", "instagram", "whatsapp", "youtube"];
+const SITE_NAMES = { tiktok: "TikTok", instagram: "Instagram", whatsapp: "WhatsApp", youtube: "YouTube" };
 
 // "Posted to TikTok and YouTube" under a book in the library, from any length.
 function postedLine(book) {
@@ -202,6 +202,7 @@ function selectBook(id) {
   showExistingRender();
   updateRenderLabel();
   refreshPreview();
+  showEstimate();
 }
 
 function fillWarnings(list, warnings) {
@@ -902,13 +903,24 @@ function showExistingRender() {
   if (existing) {
     const warnings = existing.stale ? ["Made before your last edit. Make it again to use the new details."] : [];
     showResult({ video: existing.path, warnings, seconds: null }, "Made earlier.");
+    showResay(existing);
   } else {
     $("result").hidden = true;
     $("player").removeAttribute("src");
   }
 }
 
+// This video says a word whose sound was changed in Settings since.
+function showResay(render) {
+  const words = render?.resay ?? [];
+  $("resay-note").hidden = !words.length;
+  $("resay-text").textContent = words.length
+    ? `This video says ${words.map((w) => `“${w}”`).join(", ")}, and “Say it like this” in Settings may have changed since it was made.`
+    : "";
+}
+
 function showResult(result, note) {
+  showResay(null);
   $("result").hidden = false;
   // A cache-busting query makes the player reload a file that was re-rendered.
   $("player").src = `${assetUrl(result.video)}?v=${Date.now()}`;
@@ -939,6 +951,7 @@ $("render-btn").addEventListener("click", async () => {
     const motion = document.querySelector('input[name="motion"]:checked').value;
     const outro = $("outro-check").checked ? "on" : "off";
     const opening = $("opening-check").checked ? "on" : "off";
+    startTimeLeft("render-left", await estimateFor(renderEstimateRequest()));
     const result = await engine(["render", book.book_id, String(selectedLength()), $("voice-select").value, selectedLayout(), motion, outro, language, opening, JSON.stringify(tableOptions())]);
     // Refresh first so the library knows about the new video, then show it;
     // selecting the book again resets the status line, so set "Done" last.
@@ -949,13 +962,16 @@ $("render-btn").addEventListener("click", async () => {
     progress.textContent = String(err);
     progress.classList.add("is-error");
   } finally {
+    stopTimeLeft("render-left");
+    showEstimate();
     state.rendering = false;
     setBlocked(state.blocked);
   }
 });
 
 tauri.event.listen("engine-progress", (e) => {
-  if (bookcaseState.busy) $("bookcase-status").textContent = `${e.payload}…`;
+  if (resay.busy) $("resay-progress").textContent = `${resay.label}: ${e.payload}…`;
+  else if (bookcaseState.busy) $("bookcase-status").textContent = `${e.payload}…`;
   else if (update.busy) $("update-status").textContent = `${e.payload}…`;
   else if (listState.rendering) $("list-progress").textContent = `${e.payload}…`;
   else if (state.rendering) $("render-progress").textContent = `${e.payload}…`;
@@ -972,6 +988,18 @@ $("reveal-btn").addEventListener("click", () => {
 const postFields = (site) => document.querySelectorAll(`#post-panel [data-field][data-site="${site}"]`);
 const postStatus = (site) => document.querySelector(`.post-status[data-site="${site}"]`);
 let postBookId = null;
+
+// WhatsApp takes videos up to 16 MB, so a bigger one goes as a smaller copy.
+async function videoFor(site, video, status) {
+  if (site === "whatsapp") {
+    status.textContent = "Getting the video ready for WhatsApp…";
+    ({ video } = await engine(["whatsapp-copy"], JSON.stringify({ video })));
+    status.textContent = "Opening WhatsApp…";
+    return video;
+  }
+  status.textContent = "Opening the upload page…";
+  return video;
+}
 
 // Fills the caption, title and description from the book and the Settings
 // template. Kept as typed while the same book stays open.
@@ -1012,10 +1040,10 @@ for (const button of document.querySelectorAll(".post-btn")) {
       status.classList.add("is-error");
       return;
     }
-    status.textContent = "Opening the upload page…";
     listState.postingSites.delete(site);
     try {
-      await invoke("open_post", { siteKey: site, video, texts });
+      const file = await videoFor(site, video, status);
+      await invoke("open_post", { siteKey: site, video: file, texts });
     } catch (err) {
       status.textContent = String(err);
       status.classList.add("is-error");
@@ -1888,10 +1916,13 @@ function updateLayoutNote() {
   $("book-pictures-options").hidden = $("book-pictures-note").hidden = !NEEDS_PICTURES.has(selectedLayout());
   // The background: behind the flat cover, or the room behind the table.
   const onTable = ON_TABLE.has(selectedLayout());
+  $("stock-options").hidden = $("stock-note").hidden = !NEEDS_PICTURES.has(selectedLayout());
+  // Behind the cover has its scenes as the background, so there is no other to choose.
+  $("background-options").hidden = $("background-note").hidden = selectedLayout() === "behind";
   $("background-still").textContent = onTable ? "Still shelves" : "Blurred cover";
   $("background-note").textContent = onTable
     ? "Moving library: a warm library slides slowly behind the table, as if the room turns round the book."
-    : "Moving library: warm library shelves, softly out of focus, panning slowly behind the cover for the whole video.";
+    : "Moving library: slow shots inside a library, changing every few seconds, behind the cover.";
   $("layout-note").textContent = LAYOUT_NOTES[selectedLayout()] +
     (total === 0 ? " No stock pictures yet: add some under Pictures to use Behind the cover, Full scenes and Table and scenes." : "");
 }
@@ -1900,6 +1931,7 @@ for (const radio of document.querySelectorAll('input[name="layout"]')) {
   radio.addEventListener("change", () => {
     localStorage.setItem("kc-layout", radio.value);
     updateLayoutNote();
+    showEstimate();
   });
 }
 
@@ -1912,10 +1944,13 @@ function tableOptions() {
     background: document.querySelector('input[name="cover-background"]:checked').value,
     book_pictures: document.querySelector('input[name="book-pictures"]:checked').value,
     urdu_words: $("urdu-words").checked,
+    stock: document.querySelector('input[name="stock"]:checked').value,
+    poem: $("poem-check").checked && Boolean(state.poem?.name),
+    poem_level: document.querySelector('input[name="poem-level"]:checked').value,
   };
 }
 
-for (const input of document.querySelectorAll('#table-options input, #background-options input, #book-pictures-options input, #urdu-words')) {
+for (const input of document.querySelectorAll('#table-options input, #background-options input, #book-pictures-options input, #urdu-words, #stock-options input, #poem-levels input')) {
   input.addEventListener("change", () => localStorage.setItem("kc-table", JSON.stringify(tableOptions())));
 }
 
@@ -1935,6 +1970,10 @@ function restoreTableOptions() {
   const own = document.querySelector(`input[name="book-pictures"][value="${saved.book_pictures}"]`);
   if (own) own.checked = true;
   $("urdu-words").checked = saved.urdu_words === true;
+  const stock = document.querySelector(`input[name="stock"][value="${saved.stock}"]`);
+  if (stock) stock.checked = true;
+  const level = document.querySelector(`input[name="poem-level"][value="${saved.poem_level}"]`);
+  if (level) level.checked = true;
 }
 
 async function loadPictures() {
@@ -2286,6 +2325,7 @@ $("open-settings").addEventListener("click", async () => {
   showBookcase();
   await showUpdateVersion();
   showKeyStatus();
+  claudeSkill();
   resetUninstall();
   $("settings-dialog").showModal();
 });
@@ -2344,8 +2384,10 @@ $("settings-form").addEventListener("submit", async (e) => {
   if (!$("deepgram-limit-field").hidden && form.deepgram_monthly_limit.value !== "") {
     payload.deepgram_monthly_limit = Number(form.deepgram_monthly_limit.value);
   }
+  const soundsBefore = state.settings?.say_as ?? "";
   if (await saveSettings(payload, $("settings-save"), "Saving…")) {
     $("settings-dialog").close();
+    if ((state.settings?.say_as ?? "") !== soundsBefore) offerResay();
     updateOutroNote();
     if (deepgram) await loadVoices();
     if (!$("result").hidden) loadPostTexts(true);
@@ -2385,6 +2427,299 @@ $("outro-check").addEventListener("change", () => {
   updateOutroNote();
 });
 
+// ---------- How long it will take ----------
+// The engine remembers how long videos took on this computer.
+
+function inWords(seconds) {
+  if (seconds < 55) return `${Math.max(5, Math.round(seconds / 5) * 5)} seconds`;
+  const minutes = Math.round(seconds / 30) / 2;
+  if (minutes === 1) return "1 minute";
+  return Number.isInteger(minutes) ? `${minutes} minutes` : `${Math.floor(minutes)}½ minutes`;
+}
+
+function renderEstimateRequest() {
+  const voice = $("voice-select").value;
+  return { book_id: state.selected?.book_id, length: selectedLength(), layout: selectedLayout(), voice, language: videoLanguage(),
+    background: tableOptions().background };
+}
+
+function listEstimateRequest() {
+  return { books: listState.chosen.length, per_book: listPer(), voice: $("list-voice").value, background: tableOptions().background,
+    layout: document.querySelector('input[name="list-layout"]:checked').value };
+}
+
+async function estimateFor(request) {
+  try {
+    return await engine(["estimate"], JSON.stringify(request));
+  } catch {
+    return null; // only an estimate: the video can still be made
+  }
+}
+
+const estimates = { timer: 0, token: 0, listToken: 0, listKey: "" };
+
+function showEstimate() {
+  clearTimeout(estimates.timer);
+  const token = ++estimates.token;
+  if (!state.selected || state.blocked || state.rendering) return;
+  estimates.timer = setTimeout(async () => {
+    const got = await estimateFor(renderEstimateRequest());
+    if (token !== estimates.token) return;
+    $("render-estimate").textContent = got
+      ? `About ${inWords(got.seconds)} to make on this computer.${got.learned ? "" : " A first guess: it gets closer after your first video."}`
+      : "";
+  }, 350);
+}
+
+async function showListEstimate() {
+  const request = listEstimateRequest();
+  const key = JSON.stringify(request);
+  if (key === estimates.listKey) return;
+  estimates.listKey = key;
+  const token = ++estimates.listToken;
+  if (!request.books) return void ($("list-left").textContent = "");
+  const got = await estimateFor(request);
+  if (token === estimates.listToken && !listState.rendering) $("list-left").textContent = got ? `About ${inWords(got.seconds)} to make on this computer.` : "";
+}
+
+// Counts down while a video is made. Not announced to screen readers: the stages are.
+const countdowns = {};
+function startTimeLeft(id, estimate) {
+  stopTimeLeft(id);
+  if (!estimate) return;
+  const end = Date.now() + estimate.seconds * 1000;
+  const tick = () => {
+    const left = (end - Date.now()) / 1000;
+    $(id).textContent = left > 4 ? `About ${inWords(left)} left. You can keep using the computer.` : "Taking a little longer than expected. Still working.";
+  };
+  tick();
+  countdowns[id] = setInterval(tick, 5000);
+}
+function stopTimeLeft(id) {
+  clearInterval(countdowns[id]);
+  $(id).textContent = "";
+}
+
+for (const input of document.querySelectorAll('.setup input[type="radio"], .setup input[type="checkbox"]')) input.addEventListener("change", showEstimate);
+$("voice-select").addEventListener("change", showEstimate);
+
+// ---------- The poem behind the voice ----------
+
+function showPoem(wanted = $("poem-check").checked) {
+  const p = state.poem ?? {};
+  $("poem-check").checked = wanted;
+  $("poem-options").hidden = !wanted;
+  $("poem-levels").hidden = $("poem-audio").hidden = $("poem-remove-btn").hidden = !p.name;
+  $("poem-file-btn").textContent = p.name ? "Choose another…" : "Choose the recording…";
+  $("poem-status").classList.remove("is-error");
+  $("poem-status").textContent = p.name
+    ? `${p.name}, ${Math.floor(p.seconds / 60)}:${String(Math.floor(p.seconds % 60)).padStart(2, "0")} long. ${p.lines} places it can start.`
+    : "Choose the recording of the poem: an audio file, or a video (only its sound is used). It stays on this computer.";
+  if (p.name) $("poem-audio").src = `${assetUrl(p.path)}?v=${encodeURIComponent(p.name + p.seconds)}`;
+  else $("poem-audio").removeAttribute("src");
+}
+
+function savePoemChoice() {
+  localStorage.setItem("kc-poem", $("poem-check").checked ? "on" : "off");
+  localStorage.setItem("kc-table", JSON.stringify(tableOptions()));
+}
+
+async function loadPoem() {
+  try {
+    state.poem = await engine(["poem"], "{}");
+  } catch {
+    state.poem = {};
+  }
+  showPoem(localStorage.getItem("kc-poem") === "on");
+}
+
+$("poem-check").addEventListener("change", () => { showPoem(); savePoemChoice(); });
+
+$("poem-file-btn").addEventListener("click", async () => {
+  const path = await tauri.dialog.open({ multiple: false, directory: false,
+    filters: [{ name: "Recording", extensions: ["mp3", "m4a", "wav", "ogg", "opus", "aac", "flac", "webm", "mp4", "mov"] }] });
+  if (!path) return;
+  const button = $("poem-file-btn");
+  button.disabled = true;
+  $("poem-status").textContent = "Reading the recording…";
+  try {
+    state.poem = await engine(["poem"], JSON.stringify({ path }));
+    showPoem(true);
+    savePoemChoice();
+  } catch (err) {
+    $("poem-status").textContent = String(err);
+    $("poem-status").classList.add("is-error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("poem-remove-btn").addEventListener("click", async () => {
+  if (!confirm("Remove the poem's recording from Kitab Clipper? Your own file and the videos already made stay.")) return;
+  $("poem-audio").pause();
+  $("poem-audio").removeAttribute("src");
+  try {
+    state.poem = await engine(["poem"], JSON.stringify({ remove: true }));
+    showPoem(false);
+    savePoemChoice();
+  } catch (err) {
+    $("poem-status").textContent = String(err);
+    $("poem-status").classList.add("is-error");
+  }
+});
+
+// ---------- Library videos ----------
+
+function showLibraryVideos(videos) {
+  $("library-videos-empty").hidden = videos.length > 0;
+  $("library-videos-list").replaceChildren(...videos.map((v) => {
+    const remove = el("button", { type: "button", className: "btn btn-quiet btn-small", textContent: "Remove" });
+    remove.setAttribute("aria-label", `Remove ${v.name}`);
+    remove.addEventListener("click", async () => {
+      if (!confirm(`Remove ${v.name} from Kitab Clipper? Your own file stays.`)) return;
+      try {
+        showLibraryVideos((await engine(["library-videos"], JSON.stringify({ remove: v.name }))).videos);
+        $("add-library-videos").focus();
+      } catch (err) {
+        $("library-videos-status").textContent = String(err);
+      }
+    });
+    return el("li", {}, el("span", { textContent: v.name }), remove);
+  }));
+}
+
+async function loadLibraryVideos() {
+  try {
+    showLibraryVideos((await engine(["library-videos"], "{}")).videos);
+  } catch (err) {
+    $("library-videos-status").textContent = `The library videos could not be read: ${err}`;
+  }
+}
+
+$("add-library-videos").addEventListener("click", async () => {
+  const files = await tauri.dialog.open({ multiple: true, directory: false, filters: [{ name: "Videos", extensions: ["mp4", "mov", "webm", "mkv", "m4v"] }] });
+  if (!files?.length) return;
+  $("add-library-videos").disabled = true;
+  $("library-videos-status").textContent = "Adding…";
+  try {
+    const got = await engine(["library-videos"], JSON.stringify({ files }));
+    showLibraryVideos(got.videos);
+    $("library-videos-status").textContent = [`Added ${got.added}.`, ...got.problems].join(" ");
+  } catch (err) {
+    $("library-videos-status").textContent = String(err);
+  } finally {
+    $("add-library-videos").disabled = false;
+  }
+});
+
+// ---------- The skill for Claude ----------
+
+async function claudeSkill(payload = {}) {
+  try {
+    const got = await engine(["claude-skill"], JSON.stringify(payload));
+    $("claude-btn").textContent = got.added ? "Update in Claude" : "Add to Claude";
+    $("claude-btn").hidden = got.added && got.current;
+    $("claude-remove").hidden = !got.added;
+    $("claude-status").textContent = payload.remove ? "Removed." : payload.add ? "Added. Start a new Claude session and ask for a video." : got.current ? "Added to Claude on this computer." : "";
+  } catch (err) {
+    $("claude-status").textContent = String(err);
+  }
+}
+$("claude-btn").addEventListener("click", () => claudeSkill({ add: true }));
+$("claude-remove").addEventListener("click", () => claudeSkill({ remove: true }));
+
+// ---------- Fix the text, and videos to make again ----------
+
+$("fix-text-btn").addEventListener("click", async () => {
+  await openBookDialog("edit", state.selected);
+  $("blurb-input").focus();
+});
+
+const resay = { busy: false, label: "", stop: false };
+
+// Each with the choices it was made with; the page's choices stand in for a
+// video from before those were kept.
+async function makeAgain(book, render) {
+  resay.label = book.title.value;
+  await engine(["render-again"], JSON.stringify({ book_id: book.book_id, length: render.length, language: render.language ?? "en",
+    fallback: { voice: $("voice-select").value, layout: selectedLayout(), motion: document.querySelector('input[name="motion"]:checked').value,
+      outro: $("outro-check").checked ? "on" : "off", opening: $("opening-check").checked ? "on" : "off", table: tableOptions() } }));
+}
+
+async function offerResay() {
+  await loadLibrary(state.selected?.book_id);
+  const found = state.books.flatMap((book) => (book.renders ?? []).filter((r) => r.resay?.length).map((render) => ({ book, render })));
+  if (!found.length || state.rendering || listState.rendering) return;
+  $("resay-list").replaceChildren(...found.map(({ book, render }, k) => {
+    const box = el("input", { type: "checkbox", checked: true, value: String(k) });
+    const length = render.length === FULL_LENGTH ? "full length" : `${render.length} seconds`;
+    return el("li", {}, el("label", { className: "check-field" }, box,
+      el("span", { textContent: `${book.title.value}, ${length}: ${render.resay.join(", ")}` })));
+  }));
+  resay.found = found;
+  $("resay-cost").textContent = "Videos read by Deepgram pay again only for the sentences that changed.";
+  $("resay-progress").textContent = "";
+  $("resay-close").textContent = "Not now";
+  $("resay-go").hidden = false;
+  $("resay-dialog").showModal();
+}
+
+$("resay-go").addEventListener("click", async () => {
+  const chosen = [...$("resay-list").querySelectorAll("input:checked")].map((b) => resay.found[Number(b.value)]);
+  if (!chosen.length) return void ($("resay-progress").textContent = "Tick at least one video.");
+  resay.busy = state.rendering = true;
+  resay.stop = false;
+  updateRenderLabel();
+  $("resay-go").hidden = true;
+  $("resay-close").textContent = "Stop after this one";
+  let done = 0;
+  const problems = [];
+  for (const { book, render } of chosen) {
+    if (resay.stop) break;
+    try {
+      await makeAgain(book, render);
+      done += 1;
+    } catch (err) {
+      problems.push(`${book.title.value}: ${err}`);
+    }
+  }
+  resay.busy = state.rendering = false;
+  await loadLibrary(state.selected?.book_id);
+  $("resay-progress").textContent = [`Made ${done} of ${chosen.length} again.`, ...problems].join(" ");
+  $("resay-close").textContent = "Done";
+  $("resay-close").disabled = false;
+});
+
+$("resay-close").addEventListener("click", () => {
+  if (!resay.busy) return $("resay-dialog").close();
+  resay.stop = true;
+  $("resay-close").disabled = true;
+});
+$("resay-dialog").addEventListener("cancel", (e) => { if (resay.busy) e.preventDefault(); });
+
+$("resay-btn").addEventListener("click", async () => {
+  const book = state.selected;
+  const render = book?.renders?.find((r) => r.length === selectedLength() && (r.language ?? "en") === videoLanguage());
+  if (!render || state.rendering) return;
+  state.rendering = true;
+  updateRenderLabel();
+  $("resay-btn").disabled = true;
+  $("render-progress").classList.remove("is-error");
+  let message = "Done. Your video has the new sounds.";
+  let failed = false;
+  try {
+    await makeAgain(book, render);
+  } catch (err) {
+    message = String(err);
+    failed = true;
+  }
+  state.rendering = false;
+  $("resay-btn").disabled = false;
+  await loadLibrary(book.book_id);
+  $("render-progress").textContent = message;
+  $("render-progress").classList.toggle("is-error", failed);
+});
+
 // ---------- Start ----------
 
 applyTheme(localStorage.getItem("kc-theme") ?? "light");
@@ -2402,6 +2737,8 @@ applyTheme(localStorage.getItem("kc-theme") ?? "light");
   restoreTableOptions();
 }
 loadPictures();
+loadPoem();
+loadLibraryVideos();
 loadSettings().then(() => {
   updateOutroNote();
   if (state.settings?.check_updates ?? true) checkForUpdates(true);
@@ -2655,8 +2992,10 @@ function updateListButton() {
     progress.textContent = "";
     progress.classList.remove("is-error");
   }
+  if (!listState.rendering) showListEstimate();
 }
 
+for (const radio of document.querySelectorAll('input[name="list-layout"]')) radio.addEventListener("change", updateListButton);
 for (const radio of document.querySelectorAll('input[name="list-per"]')) radio.addEventListener("change", updateListButton);
 
 async function loadListVoices() {
@@ -2692,6 +3031,7 @@ $("list-render").addEventListener("click", async () => {
   progress.textContent = "Starting…";
   updateListButton();
   try {
+    startTimeLeft("list-left", await estimateFor(listEstimateRequest()));
     const result = await engine(["render-list"], JSON.stringify({
       books: listState.chosen,
       title: $("list-title").value.trim(),
@@ -2717,6 +3057,7 @@ $("list-render").addEventListener("click", async () => {
     progress.classList.add("is-error");
     progress.dataset.kind = "render";
   } finally {
+    stopTimeLeft("list-left");
     listState.rendering = false;
     updateListButton();
   }
@@ -2743,9 +3084,9 @@ for (const button of document.querySelectorAll(".list-post-btn")) {
       return;
     }
     listState.postingSites.add(site);
-    status.textContent = "Opening the upload page…";
     try {
-      await invoke("open_post", { siteKey: site, video, texts });
+      const file = await videoFor(site, video, status);
+      await invoke("open_post", { siteKey: site, video: file, texts });
     } catch (err) {
       status.textContent = String(err);
       status.classList.add("is-error");

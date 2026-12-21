@@ -243,6 +243,7 @@ def post_texts(books: list[Book], title: str, tags: str = "") -> dict:
     return {
         "tiktok": {"caption": caption[: posting.TIKTOK_MAX]},
         "instagram": {"caption": caption[: posting.IG_MAX]},
+        "whatsapp": {"caption": caption.removesuffix(tags).rstrip()[: posting.WA_MAX]},
         "youtube": {"title": no_angles(title)[: posting.YT_TITLE_MAX],
                     "description": no_angles(caption + " #Shorts")[: posting.YT_DESC_MAX]},
     }

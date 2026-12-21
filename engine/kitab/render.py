@@ -11,7 +11,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from . import paths
+from . import machine, paths
 
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
 
@@ -96,11 +96,12 @@ def make_library_background(picture: Path, seconds: float, out: Path) -> Path:
     strip.save(still)
     _run([
         str(paths.FFMPEG), "-hide_banner", "-loglevel", "error", "-y",
-        "-loop", "1", "-framerate", str(FPS), "-i", str(still), "-t", f"{seconds + 1:.3f}",
-        "-vf", (f"crop={WIDTH}:{HEIGHT}:x='mod({LIBRARY_PAN}*n,{2 * w})':y=0,"
+        "-i", str(still), "-t", f"{seconds + 1:.3f}",
+        # The picture is read once and repeated; reading it again for every frame took a second per second.
+        "-vf", (f"loop=loop=-1:size=1:start=0,settb=1/{FPS},setpts=N,crop={WIDTH}:{HEIGHT}:x='mod({LIBRARY_PAN}*n,{2 * w})':y=0,"
                 "eq=brightness=-0.16:saturation=1.0,colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.06:bm=-0.06,"
                 "vignette=angle=PI/3.6,format=yuv420p"),
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out),
+        "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(out),
     ])
     still.unlink(missing_ok=True)
     return out
@@ -121,7 +122,9 @@ def _hold(seconds: float) -> str:
     single picture, so decoding, blurring and fitting happen once per scene
     instead of 30 times a second; only the movement runs on every frame."""
     frames = max(1, round(seconds * FPS))
-    return f"loop=loop={frames - 1}:size=1:start=0,setpts=N/{FPS}/TB"
+    # A still picture arrives timed at 25 frames a second. Left that way, the
+    # 30 a second here land unevenly: some repeat, some are skipped (stutter).
+    return f"loop=loop={frames - 1}:size=1:start=0,settb=1/{FPS},setpts=N"
 
 
 def _progress(seconds: float) -> str:
@@ -359,6 +362,11 @@ def render_stock_video(
     inputs: list[str] = []
     parts: list[str] = []
 
+    def add_clip(path: Path, seconds: float) -> int:
+        # A library video made for this scene (see library_video).
+        inputs.extend(["-t", f"{seconds:.3f}", "-i", str(path.resolve())])
+        return inputs.count("-i") - 1
+
     def add_input(path: Path, seconds: float) -> int:
         # One still picture; the filters repeat it for `seconds` (see _hold).
         inputs.extend(["-i", str(path.resolve())])
@@ -367,7 +375,7 @@ def render_stock_video(
     library_clip = None
     if library is not None and any(seg.kind == "cover" or (whole and whole[k])
                                    for k, seg in enumerate(segments)):
-        library_clip = make_library_background(library, duration, work / "library.mp4")
+        library_clip = library if library.suffix == ".mp4" else make_library_background(library, duration, work / "library.mp4")
 
     def add_library(start: float, seconds: float) -> int | None:
         # The library clip from `start`, so the pan carries on from shot to shot.
@@ -415,17 +423,21 @@ def render_stock_video(
             # The book's own picture, shown whole; no cover inset over it.
             i = add_input(frame, seconds)
             chain = _kb_page(i, k, frame, seconds, move, add_library(seg.start, seconds))
+        elif layout == "behind" and frame.suffix == ".mp4":
+            chain = f"[{add_clip(frame, seconds)}:v]setpts=PTS-STARTPTS"
         elif layout == "behind":
             i = add_input(frame, seconds)
             chain = _stock(i, seconds, k, "gblur=sigma=3,eq=brightness=-0.24:saturation=0.85", move)
         else:
-            i = add_input(frame, seconds)
+            clip_frame = frame.suffix == ".mp4"
+            i = add_clip(frame, seconds) if clip_frame else add_input(frame, seconds)
             c = add_input(cover, seconds)
             parts.append(
                 f"[{c}:v]scale={INSET_W}:{INSET_H}:force_original_aspect_ratio=decrease:flags=lanczos,"
                 f"pad=iw+{2 * INSET_BORDER}:ih+{2 * INSET_BORDER}:{INSET_BORDER}:{INSET_BORDER}:color=white@0.9,{_hold(seconds)}[in{k}]"
             )
-            parts.append(_stock(i, seconds, k, "eq=brightness=-0.08", move) + f"[raw{k}]")
+            shown = f"[{i}:v]setpts=PTS-STARTPTS" if clip_frame else _stock(i, seconds, k, "eq=brightness=-0.08", move)
+            parts.append(shown + f"[raw{k}]")
             chain = f"[raw{k}][in{k}]overlay=x={SAFE_LEFT}:y={SAFE_TOP}"
         parts.append(f"{chain},fps={FPS},format=yuv420p,setsar=1,settb=AVTB[s{k}]")
 
@@ -487,7 +499,7 @@ def render_stock_video(
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     _run(
         [
-            str(paths.FFMPEG), "-y", "-hide_banner", "-loglevel", "error",
+            str(paths.FFMPEG), "-y", "-hide_banner", "-loglevel", "error", *machine.ffmpeg_limits(),
             *inputs,
             "-i", str(narration_wav.resolve()),
             "-filter_complex", ";".join(parts),
@@ -498,6 +510,7 @@ def render_stock_video(
             # zoom, which otherwise come out as small hops (judder).
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             "-x264-params", "no-fast-pskip=1:deadzone-inter=0", "-r", str(FPS),
+            *machine.encoder_limits(),
             "-c:a", "aac", "-b:a", "160k",
             "-af", "apad",
             "-movflags", "+faststart",

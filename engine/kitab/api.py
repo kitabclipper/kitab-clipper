@@ -15,7 +15,7 @@ from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
-from . import google, paths, tasnif
+from . import google, machine, made, paths, tasnif
 from .book import (
     LANGUAGES,
     Book,
@@ -37,6 +37,15 @@ def _emit(obj: dict) -> None:
     sys.stdout.flush()
 
 
+def _spoken_text(book: Book, language: str) -> str:
+    """The title, author and blurb a video of this book reads from."""
+    try:
+        own = book.in_own_language() if language == "native" else book
+        return " ".join([own.narration_title().value, own.author.value, own.narration_blurb().value])
+    except (NeedsTranslation, ValueError):
+        return ""  # no approved words to read
+
+
 def _book_json(book: Book) -> dict:
     data = asdict(book)
     data["history"] = list(book.history)
@@ -56,7 +65,8 @@ def _book_json(book: Book) -> dict:
             tag = length_tag(n)
             p = paths.RENDERS / book.book_id / f"{tag}{suffix}" / f"{book.book_id}-{tag}{suffix}.mp4"
             if p.exists():
-                renders.append({"length": n, "language": language, "path": str(p), "stale": p.stat().st_mtime < edited})
+                renders.append({"length": n, "language": language, "path": str(p), "stale": p.stat().st_mtime < edited,
+                                "resay": made.changed_words(p, _spoken_text(book, language))})
     from . import posting
 
     posted = posting.for_book(book.book_id)
@@ -549,10 +559,98 @@ def _table_options(raw: str) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _add_poem(video: Path, options: dict) -> list[str]:
+    """The poem under the voice, when switched on. The video is finished
+    without it, so a problem here never loses the video."""
+    from . import poem
+
+    if not options.get("poem"):
+        return []
+    _emit({"progress": "Adding the poem"})
+    try:
+        level = options.get("poem_level", poem.DEFAULT_LEVEL)
+        start = poem.add_to_video(video, level if level in poem.LEVELS else poem.DEFAULT_LEVEL)
+    except (ValueError, RuntimeError, OSError) as e:
+        return [f"The poem was left out of this video: {e}"]
+    return [f"The poem starts at {int(start // 60)}:{int(start % 60):02d} of its recording in this video."]
+
+
+def cmd_render_again(payload: dict) -> dict:
+    """The same video made again with the choices it was made with."""
+    book = load_book(str(payload["book_id"]))
+    native = payload.get("language") == "native"
+    tag = length_tag(int(payload["length"])) + (f"-{book.language}" if native else "")
+    note = made.load(paths.RENDERS / book.book_id / tag / f"{book.book_id}-{tag}.mp4")
+    c = {**(payload.get("fallback") or {}), **((note or {}).get("choices") or {})}
+    if not c.get("voice"):
+        raise ValueError("How this video was made is not known. Choose a voice and make it from the book's page.")
+    return cmd_render(book.book_id, int(payload["length"]), c["voice"], c.get("layout", "cover"), c.get("motion", "gentle"),
+                      c.get("outro", "on"), "native" if native else "en", c.get("opening", "off"), json.dumps(c.get("table") or {}))
+
+
+def cmd_poem(payload: dict) -> dict:
+    from . import poem
+
+    if payload.get("remove"):
+        return poem.remove()
+    return poem.save(Path(str(payload["path"]))) if payload.get("path") else poem.status()
+
+
+def cmd_claude_skill(payload: dict) -> dict:
+    """Whether Claude on this computer has the Kitab Clipper skill; adds or removes it."""
+    import shutil
+
+    source, target = paths.ROOT / "skill" / "kitab-clipper", Path.home() / ".claude" / "skills" / "kitab-clipper"
+    if payload.get("add"):
+        target.mkdir(parents=True, exist_ok=True)
+        for name in ("SKILL.md", "kc.ps1"):
+            shutil.copyfile(source / name, target / name)
+    elif payload.get("remove"):
+        for name in ("SKILL.md", "kc.ps1"):
+            (target / name).unlink(missing_ok=True)
+        if target.is_dir() and not any(target.iterdir()):
+            target.rmdir()
+    here = target / "SKILL.md"
+    return {"added": here.is_file(),
+            "current": here.is_file() and all((target / n).is_file() and (target / n).read_bytes() == (source / n).read_bytes()
+                                              for n in ("SKILL.md", "kc.ps1")),
+            "folder": str(target)}
+
+
+def cmd_library_videos(payload: dict) -> dict:
+    from . import library_video
+
+    if payload.get("files"):
+        _emit({"progress": "Adding library videos"})
+        return library_video.add([Path(str(f)) for f in payload["files"]])
+    if payload.get("remove"):
+        return library_video.remove(str(payload["remove"]))
+    return {"videos": library_video.own()}
+
+
+def cmd_estimate(payload: dict) -> dict:
+    """About how long a video will take to make on this computer."""
+    from .script import WORDS_PER_SECOND
+
+    voice = str(payload.get("voice", ""))
+    kind = "none" if voice == "recording" else "deepgram" if voice.startswith("deepgram:") else "voice"
+    layout, background = str(payload.get("layout", "cover")), str(payload.get("background", "blur"))
+    if payload.get("books"):
+        video = int(payload["books"]) * int(payload.get("per_book", 30)) + 12
+    else:
+        length = int(payload["length"])
+        script = build_script(load_book(str(payload["book_id"]), check_cover=False) if payload.get("language") != "native"
+                              else load_book(str(payload["book_id"]), check_cover=False).in_own_language(), length)
+        words = len(" ".join([*script.intro, *script.sentences]).split())
+        video = min(length, words / WORDS_PER_SECOND + 8)
+    return {**machine.estimate(video, layout, background, kind), "video": round(video)}
+
+
 def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover", motion: str = "gentle", outro: str = "on",
                language: str = "en", opening: str = "off", table: str = "{}") -> dict:
     from .pipeline import make_video
 
+    machine.stay_responsive()
     settings = google.load_settings()
     outro_opts = None
     if outro == "on":
@@ -573,6 +671,10 @@ def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover"
                         shelves_style=settings.get("bookcase_style", "drawn"),
                         table_options=_table_options(table))
     result.warnings += deepgram_note(voice)
+    choices = {"length": length, "voice": voice_name, "layout": layout, "motion": motion, "outro": outro,
+               "language": language, "opening": opening, "table": _table_options(table)}
+    made.save(result.video, result.script.text, choices)
+    result.warnings += _add_poem(result.video, choices["table"])
     return {
         "video": str(result.video),
         "seconds": round(result.seconds, 1),
@@ -708,6 +810,7 @@ def cmd_render_list(payload: dict) -> dict:
     if voice_name == "recording":
         raise ValueError("Book lists are read by a voice; your own recording is for one book at a time.")
     lists.check([str(b) for b in payload.get("books") or []], int(payload.get("per_book", 20)))
+    machine.stay_responsive()
     _emit({"progress": "Loading the voice"})
     voice = make_voice(voice_name, "en")
     if (payload.get("table") or {}).get("urdu_words"):
@@ -718,7 +821,8 @@ def cmd_render_list(payload: dict) -> dict:
                                    int(payload.get("per_book", 20)), str(payload.get("layout", "cover")),
                                    str(payload.get("motion", "gentle")), _table_options(json.dumps(payload.get("table") or {})),
                                    on_progress=lambda s: _emit({"progress": s}))
-    return {"video": str(result.video), "seconds": round(result.seconds, 1), "warnings": result.warnings + deepgram_note(voice),
+    poem_note = _add_poem(result.video, payload.get("table") or {})
+    return {"video": str(result.video), "seconds": round(result.seconds, 1), "warnings": result.warnings + deepgram_note(voice) + poem_note,
             "texts": result.texts}
 
 
@@ -799,8 +903,24 @@ def main(argv: list[str]) -> int:
             data = cmd_voices(*args[:1])
         elif cmd == "post-texts":
             data = cmd_post_texts(stdin_json())
+        elif cmd == "whatsapp-copy":
+            from . import posting
+            target = Path(str(stdin_json()["video"])).resolve()
+            if not target.is_relative_to(paths.RENDERS.resolve()) or target.suffix != ".mp4":
+                raise ValueError("Only videos made by Kitab Clipper can be posted.")
+            data = {"video": str(posting.whatsapp_copy(target))}
         elif cmd == "mark-posted":
             data = cmd_mark_posted(stdin_json())
+        elif cmd == "render-again":
+            data = cmd_render_again(stdin_json())
+        elif cmd == "estimate":
+            data = cmd_estimate(stdin_json())
+        elif cmd == "poem":
+            data = cmd_poem(stdin_json())
+        elif cmd == "claude-skill":
+            data = cmd_claude_skill(stdin_json())
+        elif cmd == "library-videos":
+            data = cmd_library_videos(stdin_json())
         elif cmd == "voice-samples":
             data = cmd_voice_samples(stdin_json())
         elif cmd == "render":

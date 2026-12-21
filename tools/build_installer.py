@@ -66,6 +66,8 @@ def stage() -> None:
 
     shutil.copytree(ROOT / "engine" / "kitab", STAGE / "engine" / "kitab", ignore=ignore(set()))
 
+    shutil.copytree(ROOT / "skill", STAGE / "skill", ignore=ignore(set()))
+
     py = STAGE / "python"
     py.mkdir()
     for item in BASE_PY.iterdir():

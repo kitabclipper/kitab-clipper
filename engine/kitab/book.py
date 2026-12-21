@@ -510,6 +510,8 @@ def restore_book(name: str) -> str:
 
 def load_book(book_id: str, check_cover: bool = True) -> Book:
     folder = paths.BOOKS / book_id
+    if not (folder / "book.json").is_file():
+        raise ValueError(f"There is no book called {book_id!r} in the library.")
     raw = json.loads((folder / "book.json").read_text(encoding="utf-8"))
     for name in EDITABLE:
         raw[name] = Sourced(**raw[name])

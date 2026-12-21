@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import paths
+from . import machine, paths
 from .book import Book, load_book
 from .captions import build_events, check_matches_script, write_ass
 from .render import prepare_stock_frame, probe_duration, render_stock_video
@@ -132,6 +134,7 @@ def make_video(
         spoken = outro_audio.duration if outro_audio else 0.0
         outro_len = max(outro_mod.MIN_SECONDS, spoken + outro_mod.PAD_AFTER)
 
+    voice_started = time.monotonic()
     on_progress("Recording the narration")
     # The book's words come first. If even the blurb's first sentence cannot
     # fit beside the outro, the outro goes quiet (shown, not read out), and
@@ -156,6 +159,7 @@ def make_video(
                 outro = None
                 outro_warning = "The outro was left off: the blurb's first sentence needs the whole video. A longer video would fit both."
 
+    voice_took = time.monotonic() - voice_started
     on_progress("Timing the captions")
     check_matches_script(book, script.spoken, narration)
     events = build_events(book, narration)
@@ -195,13 +199,26 @@ def make_video(
         own = book.picture_paths(verify=True)[: 1 if only_covers else len(own_at)][: len(own_at)]
         own_at = set(own_at[: len(own)])
         rest = [seg for k, seg in enumerate(stock_segments) if k not in own_at]
-        if rest:
+        shelves_only = (table_options or {}).get("stock") == "library"
+        filmed = []
+        if rest and shelves_only:
+            from . import library_video
+
+            look = library_video.BEHIND if layout == "behind" else library_video.FULL
+            seed = int(hashlib.sha256(book_id.encode()).hexdigest()[:6], 16)
+            on_progress("Filming the library")
+            for k, seg in enumerate(rest):
+                shot = library_video.make(seg.length + 0.6, work / f"scene-library-{k:02d}.mp4", seed + k, look, one_shot=True)
+                if shot is None:
+                    raise ValueError("There are no library videos or library photos to use. Add a library video under Pictures.")
+                filmed.append(shot)
+        elif rest:
             context = f"{book.narration_title().value}. {' '.join(script.sentences)}"
             pictures = stock.pick([s.text for s in rest], context, seed=f"{book_id}-{length_seconds}")
             if not pictures:
                 raise ValueError("There are no stock pictures yet. Add some under Pictures, or choose Cover only.")
         frames, whole, n = [], [], 0
-        own_iter, stock_iter = iter(own), iter(pictures)
+        own_iter, stock_iter, filmed_iter = iter(own), iter(pictures), iter(filmed)
         for seg in segments:
             if seg.kind != "stock":
                 frames.append(None)
@@ -210,6 +227,9 @@ def make_video(
             if n in own_at:
                 frames.append(next(own_iter))
                 whole.append(True)
+            elif filmed:
+                frames.append(next(filmed_iter))
+                whole.append(False)
             else:
                 frames.append(prepare_stock_frame(next(stock_iter).path, work / f"scene-{n:02d}.jpg"))
                 whole.append(False)
@@ -236,6 +256,9 @@ def make_video(
             again = [frames[k]] * (len(segments) - before - 1)
             frames = frames[:k] + [frames[k], back[0]] + again + frames[k + 1:]
             whole = whole[:k] + [whole[k], segments[at].kind == "back"] + [whole[k]] * len(again) + whole[k + 1:]
+    drawing_started = time.monotonic()
+    if work_dir is None or machine.small():
+        machine.free_models()  # the drawing needs the memory more
     on_progress("Rendering the video")
     shelf = None
     if opening:
@@ -262,18 +285,23 @@ def make_video(
     library_warning = ""
     if (table_options or {}).get("background") == "library" and layout not in ("table", "tablescenes"):
         from . import bookcase
-        from . import tabletop
 
-        # The same pictures as On a table: an AI bookcase picture when chosen, else a library photo.
+        # An AI bookcase picture when chosen, else moving shots inside a library.
         library = bookcase.choose_background(book_id, shelves_style)
-        if library is None:
-            photo = tabletop.moving_library_photo()  # the warmest library photo
-            library = photo.path if photo else None
+        if library is None and any(s.kind == "cover" or w for s, w in zip(segments, whole)):
+            from . import library_video
+
+            seed = int(hashlib.sha256(book_id.encode()).hexdigest()[:6], 16)
+            library = library_video.make(video_len + 0.5, work / "library.mp4", seed)
         if library is None:
             library_warning = "No library picture to move behind the cover, so the blurred cover was used."
     out = render_stock_video(book.cover_path, segments, frames, layout, sound, ass, video_len, out_file, whole, motion,
                              shelf, shelves, library)
 
+    background = str((table_options or {}).get("background", "blur"))
+    machine.record(machine.picture_kind(layout, background), time.monotonic() - drawing_started, video_len)
+    if not recording:
+        machine.record(getattr(voice, "timing", "voice"), voice_took, video_len)
     on_progress("Checking the result")
     actual = probe_duration(out)
     if abs(actual - video_len) > 0.25 or actual > length_seconds + 0.05:

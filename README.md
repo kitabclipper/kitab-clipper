@@ -5,7 +5,7 @@
 <h1 align="center">Kitab Clipper</h1>
 
 <p align="center">
-  Short vertical videos of books from <a href="https://amibookstore.us">amibookstore.us</a>, ready for TikTok and YouTube Shorts.<br>
+  Short vertical videos of books from <a href="https://amibookstore.us">amibookstore.us</a>, ready for TikTok, Instagram Reels, YouTube Shorts and WhatsApp.<br>
   The cover, the blurb read aloud with word-by-word captions, the back cover, and an outro with the price and store link.
 </p>
 
@@ -33,13 +33,15 @@ It works offline once installed. The voices, the picture pack and the video tool
 
 ## Making a video
 
-![The book screen: the cover on the left, the book's details, and the Make a video panel with length, look, movement and background](docs/app-book.jpg)
+![The book screen: the library on the left, and the video panel with a picture of each look, the background and the voice](docs/app-book.jpg)
 
 1. **Add a book.** Press **Get from the store**, open the book's page in the store window and press **Use this book in Kitab Clipper**. The title, blurb, price, front cover and back cover come straight from the page. You can also **Add by hand** with a photo of the cover.
 2. **Pick a length**: 30, 45 or 60 seconds, or **Full blurb**, which reads the whole blurb and is as long as the book needs (up to 3 minutes). Shorter videos leave out whole sentences from the end of the blurb, never parts of one.
 3. **Pick a look** (below), the movement and the background.
-4. **Pick a voice** and press **Make video** (it names the length, such as Make 30-second video). A 30-second video takes about half a minute to a minute on a laptop.
-5. **Post it.** **Post to TikTok** and **Post to YouTube** open the site's own upload page in a window inside the app and put the video, title, description and hashtags in for you. You sign in there once, check it, and press Post yourself. If a site changes its page, the video file and the words are ready to drag in and paste.
+4. **Pick a voice** and press **Make video** (it names the length, such as Make 30-second video). The app says about how long it will take on your computer, and counts down while it works.
+5. **Post it.** **Post to TikTok**, **Instagram Reels** and **YouTube** open the site's own upload page in a window inside the app and put the video and words in for you. **Post to WhatsApp** opens WhatsApp Web: open a chat, and the video and message go into it. You sign in once, check it, and press Post or Send yourself. If a site changes its page, the video file and the words are ready to drag in and paste.
+
+**Fix the text:** the store's blurb sometimes has mistakes. Press **Fix the text** under What will be read, correct it and save. Every change is kept in the book's history.
 
 Books in Urdu, Arabic and other languages are read in English from a translation you check and approve first.
 
@@ -61,10 +63,11 @@ Every video shows the front and the back cover, and ends with an outro: "Get it 
 
 ### Options
 
-![The options for On a table: book thickness, low camera, light over the cover, movement and background](docs/app-options.jpg)
+![More look options: movement, book thickness, low camera, light over the cover and the bookcase opening](docs/app-options.jpg)
 
 - **Movement:** Still, Gentle, Strong or Fast. Pictures zoom and drift (Ken Burns). The cover is always shown whole.
-- **Background:** the blurred cover or still shelves, or a **Moving library** that slowly pans behind the cover or the table.
+- **Background:** the blurred cover or still shelves, or a **Moving library**: slow shots inside a library that change every few seconds.
+- **Scenes show:** pictures that fit the words, or **library videos** only. You can add your own library clips under Pictures.
 - **On a table:** book thickness (from the page count, or Thin, Medium, Thick), a low close camera, and a soft light passing over the cover.
 - **Open with the book coming off a bookcase:** about 2 seconds while the title is read.
 - **End with an outro:** on by default. Settings can add a line of your own to every outro.
@@ -73,13 +76,43 @@ Every video shows the front and the back cover, and ends with an outro: "Get it 
 
 ![The Pictures screen: your own pictures and the 246 built-in pictures](docs/app-pictures.jpg)
 
-The app comes with 246 free pictures (public domain or CC0), each checked by hand: no people, no faces and no writing in them. They are matched to what each sentence talks about, offline. You can add your own photos too.
+The app comes with 246 free pictures (public domain or CC0), each checked by hand: no people, no faces and no writing in them. They are matched to what each sentence talks about, offline. You can add your own photos and library videos too.
 
 ## Voices
 
 - **Built-in voices** that work offline and cost nothing.
 - **Your own voice:** read from a teleprompter in the app, or use an audio file.
-- **Deepgram voices** (optional): more natural, need the internet and a Deepgram key, about 2 US cents for a 60-second video.
+- **Deepgram voices** (optional): more natural, need the internet and a Deepgram key. See the costs below.
+- **Say it like this:** in Settings, write how a name should sound. It works for every voice, and the app offers to remake videos that say a word you changed.
+- **A poem behind the voice** (optional): choose a recording, and it plays quietly under the voice. Each video starts at a different line.
+
+![The Sound options: voice search, Urdu words in an Urdu voice, and the poem with its volume](docs/app-sound.jpg)
+
+
+## What a video costs
+
+Nothing, unless you choose an online extra. These are the costs per video, measured on real blurbs at December 2026 prices:
+
+| | 30 seconds | 60 seconds | Full blurb |
+| --- | --- | --- | --- |
+| Built-in voice, or your own | Free | Free | Free |
+| Deepgram (Aura voices) | about 1¢ | about 3¢ | 3¢ to 6¢ |
+| Deepgram Flux (Karim and other newer voices) | about 2¢ | 4¢ to 5¢ | 5¢ to 9¢ |
+| OpenAI bookcase pictures | Free after they're made | Free after they're made | Free after they're made |
+
+- **OpenAI is not charged per video.** It is only used when you press **Make bookcase pictures**: about 4¢ to 6¢ a picture, up to 12 pictures, then reused in every video.
+- **Making a video again** with Deepgram is free when the words haven't changed. Only changed sentences are paid for.
+- Both have a monthly limit in Settings, and the app stops before going over it. Prices are US cents and can change: check [Deepgram](https://deepgram.com/pricing) and [OpenAI](https://openai.com/api/pricing/).
+
+## Use it from Claude
+
+Kitab Clipper comes with a skill, so you can ask Claude for a video without opening the app: "Make a 60 second video of Signs of the Living God."
+
+1. In Kitab Clipper, open **Settings** and press **Add to Claude**.
+2. Start a new session in the Claude desktop app's **Code** tab, or in Claude Code, on the same computer.
+3. Ask for what you want.
+
+**[How the skill works, what to say, and what it won't do](docs/claude-skill.md)**
 
 ## Keys (all optional)
 

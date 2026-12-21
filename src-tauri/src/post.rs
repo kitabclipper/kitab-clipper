@@ -1,11 +1,12 @@
-//! Posting windows: TikTok's, Instagram's and YouTube's own upload pages
-//! inside the app.
+//! Posting windows: TikTok's, Instagram's and YouTube's own upload pages, and
+//! WhatsApp Web, inside the app.
 //!
 //! You sign in on the site itself; Kitab Clipper never sees or stores a
 //! password. Once the upload page is ready, the app hands the video to the
 //! page's own file picker and fills in the caption (TikTok, Instagram) or the
 //! title and description (YouTube). On Instagram the app also presses Create,
-//! Post and Next for you, never Share. Posting, scheduling and every other choice stay on
+//! Post and Next for you, never Share. On WhatsApp you open the chat, and the
+//! app puts the video and message in it, never pressing Send. Posting, scheduling and every other choice stay on
 //! the site, and you press Post yourself.
 //!
 //! The pages get no access to the app: the windows have no permissions. The
@@ -33,12 +34,14 @@ struct Site {
     upload: &'static str,
 }
 
-const SITES: [Site; 3] = [
+const SITES: [Site; 4] = [
     Site { key: "tiktok", name: "TikTok", upload: "https://www.tiktok.com/tiktokstudio/upload?from=upload" },
     Site { key: "youtube", name: "YouTube", upload: "https://www.youtube.com/upload" },
     // Instagram has no upload address: the app opens its Create box (a video
     // posted there becomes a reel).
     Site { key: "instagram", name: "Instagram", upload: "https://www.instagram.com/" },
+    // WhatsApp has no upload page: the video goes into the chat you open.
+    Site { key: "whatsapp", name: "WhatsApp", upload: "https://web.whatsapp.com/" },
 ];
 
 /// Finds the upload page's file picker, and the text boxes once the video
@@ -46,6 +49,10 @@ const SITES: [Site; 3] = [
 const PROBE: &str = r##"
 (() => {
   const site = "__SITE__";
+  if (site === "whatsapp") {
+    const okHost = location.hostname === "web.whatsapp.com";
+    return JSON.stringify({ okHost, file: okHost && !!document.querySelector('#main footer [contenteditable="true"]') });
+  }
   const okHost = site === "tiktok"
     ? /(^|\.)tiktok\.com$/.test(location.hostname)
     : site === "instagram"
@@ -77,6 +84,20 @@ const ATTACH: &str = r##"
 (() => {
   try {
     const site = "__SITE__";
+    if (site === "whatsapp") {
+      // Pasted into the open chat, as Ctrl+V of a video file does. WhatsApp
+      // then shows it with a caption box and waits for Send.
+      const box = document.querySelector('#main footer [contenteditable="true"]');
+      if (!box) return "error: no chat is open";
+      const file = new File(window.__kcParts ?? [], "__NAME__", { type: "video/mp4" });
+      if (file.size !== __SIZE__) return "error: the video did not arrive whole";
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      box.focus();
+      box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      delete window.__kcParts;
+      return "ok";
+    }
     const docs = [document];
     for (const f of document.querySelectorAll("iframe")) { try { if (f.contentDocument) docs.push(f.contentDocument); } catch {} }
     const inputs = docs.flatMap((d) => [...d.querySelectorAll('input[type="file"]')]);
@@ -131,6 +152,14 @@ const FILL: &str = r##"
       const box = document.querySelector('.public-DraftEditor-content[contenteditable="true"]')
         ?? document.querySelector('[data-e2e="caption_container"] [contenteditable="true"]')
         ?? document.querySelector('[contenteditable="true"]');
+      if (!box) return JSON.stringify({ ready: false });
+      return JSON.stringify({ ready: true, caption: put(box, texts.caption) });
+    }
+    if (site === "whatsapp") {
+      // The caption box of the video preview, never the chat's own message box.
+      const box = [...document.querySelectorAll('[contenteditable="true"]')]
+        .find((b) => !b.closest("footer") && !b.closest("#side") && b.getAttribute("role") !== "searchbox"
+          && !/search/i.test(b.getAttribute("aria-label") ?? "") && b.getClientRects().length);
       if (!box) return JSON.stringify({ ready: false });
       return JSON.stringify({ ready: true, caption: put(box, texts.caption) });
     }
@@ -211,7 +240,7 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
         }
         let Some(window) = app.get_webview_window(&label) else { return };
         if started.elapsed() > Duration::from_secs(20 * 60) {
-            status(&app, site, "error", "The upload page did not open within 20 minutes. Press Post again to retry.");
+            status(&app, site, "error", if site.key == "whatsapp" { "No chat was opened within 20 minutes. Press Post again to retry." } else { "The upload page did not open within 20 minutes. Press Post again to retry." });
             return;
         }
         match eval_json(&window, sub(PROBE)) {
@@ -222,7 +251,12 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
             }
             _ => {
                 if !said_sign_in {
-                    status(&app, site, "waiting", &format!("Sign in to {} in the new window if it asks. The video goes in as soon as the upload page opens.", site.name));
+                    let ask = if site.key == "whatsapp" {
+                        "In the WhatsApp window, link your phone if it asks, then open the chat to send the video to. The video goes in as soon as a chat is open.".to_string()
+                    } else {
+                        format!("Sign in to {} in the new window if it asks. The video goes in as soon as the upload page opens.", site.name)
+                    };
+                    status(&app, site, "waiting", &ask);
                     said_sign_in = true;
                 }
             }
@@ -272,10 +306,13 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
         if let Some(r) = eval_json(&window, fill.clone()) {
             if r["ready"] == true {
                 let all = match site.key {
-                    "tiktok" | "instagram" => r["caption"] == true,
+                    "tiktok" | "instagram" | "whatsapp" => r["caption"] == true,
                     _ => r["title"] == true && r["description"] == true,
                 };
                 if all {
+                    if site.key == "whatsapp" {
+                        return status(&app, site, "done", "The video and message are in. Check them, and who the chat is with, in the WhatsApp window, then press Send yourself.");
+                    }
                     let what = if site.key == "youtube" { "title and description" } else { "caption" };
                     let button = if site.key == "instagram" { "Share" } else { "Post" };
                     return status(&app, site, "done", &format!("The video and {what} are in. Check them in the {} window, choose who can see it or schedule it there, then press {button} yourself.", site.name));
