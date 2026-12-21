@@ -686,3 +686,6 @@ fieldset.field > legend, .blurb-head label { font-weight: 600; font-size: 13px; 
 #fix-text-btn { margin: 0 0 12px; }
 #render-estimate { margin: 0 0 10px; }
 @media (max-width: 700px) { .topbar, .topbar-actions { flex-wrap: wrap; height: auto; } }
+
+.voice-advice { display: grid; justify-items: start; gap: 8px; margin-bottom: 8px; }
+.voice-advice[hidden], .voice-advice .btn[hidden] { display: none; }

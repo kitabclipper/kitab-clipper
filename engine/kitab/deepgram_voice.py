@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import urllib.error
 import urllib.request
 from datetime import date
@@ -60,6 +61,27 @@ FLUX_EN = {
 # so changing the pace never costs anything.
 PACES = {"natural": 1.0, "faster": 1.1, "fastest": 1.2}
 DEFAULT_PACE = "faster"
+
+
+# Names Karim slips on, spelled the way he says them right. Each was picked by
+# having him read whole sentences and listening back with speech-to-text in
+# English and Urdu (2026-12-21): "Ghulam" came out as "gloam", "Qadian" as
+# "Kuwaitian", "amibookstore" as "annie bookstore". Only for Karim: other
+# voices read letters differently. Words in "Say it like this" come first.
+_KARIM = [(re.compile(rf"(?<!\w){a}(?!\w)", re.I), b) for a, b in (
+    (r"barahin[\s-]*[ei][\s-]*ahmadiyya", "Baraaheen ay Ahmadiyya"),
+    (r"ghulam", "Ghulaam"),
+    (r"qadian", "Kaadiyaan"),
+    (r"tauhid", "Tawheed"),
+    (r"amibookstore dot u s", "A M I bookstore dot U S"),
+)]
+
+
+def _names_for(model: str, text: str) -> str:
+    if model == "flux-karim-en":
+        for pattern, say in _KARIM:
+            text = pattern.sub(say, text)
+    return text
 
 
 def pace_factor(settings: dict) -> float:
@@ -251,7 +273,7 @@ class DeepgramVoice:
 
             text = say_years_urdu(apply(sentence))  # Flux does not yet read Urdu digits as years
         else:
-            text = for_voice(sentence)
+            text = _names_for(self.model, for_voice(sentence))
         if len(text) > MAX_CHARS:
             raise DeepgramError("A sentence is too long for Deepgram (over 2,000 characters).")
         cached = self._cached(text)

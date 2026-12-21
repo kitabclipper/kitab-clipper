@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <b>Made to be used with <a href="https://deepgram.com">Deepgram</a> and its Karim voice.</b>
+</p>
+
+<p align="center">
   <a href="https://github.com/kitabclipper/kitab-clipper/releases/latest"><b>Download the installer</b></a>
 </p>
 
@@ -23,7 +27,9 @@ You don't need to build anything or install any tools. Everything comes in one S
 2. Run it. It installs for your Windows user only, with no administrator rights, and adds a Start menu shortcut.
 3. Windows may say **"Windows protected your PC"** because the installer isn't signed yet. Click **More info**, then **Run anyway**.
 
-It works offline once installed. The voices, the picture pack and the video tools are all inside.
+4. **Add a Deepgram key**, so Karim can read your videos. It takes a couple of minutes: see [Set up Karim](#set-up-karim-the-voice-this-app-is-made-for).
+
+The picture pack, the video tools and a set of backup voices are all inside, so it also works with no key and no internet, but the videos sound best with Karim.
 
 **Needs:** Windows 10 or 11 on a 64-bit Intel or AMD processor. Any recent laptop is enough: everything runs on the processor, no graphics card needed. There is no version for ARM laptops (Snapdragon) yet.
 
@@ -38,7 +44,7 @@ It works offline once installed. The voices, the picture pack and the video tool
 1. **Add a book.** Press **Get from the store**, open the book's page in the store window and press **Use this book in Kitab Clipper**. The title, blurb, price, front cover and back cover come straight from the page. You can also **Add by hand** with a photo of the cover.
 2. **Pick a length**: 30, 45 or 60 seconds, or **Full blurb**, which reads the whole blurb and is as long as the book needs (up to 3 minutes). Shorter videos leave out whole sentences from the end of the blurb, never parts of one.
 3. **Pick a look** (below), the movement and the background.
-4. **Pick a voice** and press **Make video** (it names the length, such as Make 30-second video). The app says about how long it will take on your computer, and counts down while it works.
+4. **Keep the voice on Karim** (or pick another) and press **Make video** (it names the length, such as Make 30-second video). The app says about how long it will take on your computer, and counts down while it works.
 5. **Post it.** **Post to TikTok**, **Instagram Reels** and **YouTube** open the site's own upload page in a window inside the app and put the video and words in for you. **Post to WhatsApp** opens WhatsApp Web: open a chat, and the video and message go into it. You sign in once, check it, and press Post or Send yourself. If a site changes its page, the video file and the words are ready to drag in and paste.
 
 **Fix the text:** the store's blurb sometimes has mistakes. Press **Fix the text** under What will be read, correct it and save. Every change is kept in the book's history.
@@ -78,11 +84,21 @@ Every video shows the front and the back cover, and ends with an outro: "Get it 
 
 The app comes with 246 free pictures (public domain or CC0), each checked by hand: no people, no faces and no writing in them. They are matched to what each sentence talks about, offline. You can add your own photos and library videos too.
 
-## Voices
+## Set up Karim, the voice this app is made for
 
-- **Built-in voices** that work offline and cost nothing.
+Kitab Clipper is built around **Karim**, a Deepgram voice who reads English with an Arabic accent. He sounds the most natural and says Islamic names best, and the app corrects the names he is known to slip on, such as Ghulam and Qadian.
+
+1. Sign up at [console.deepgram.com](https://console.deepgram.com). New accounts get $200 of free credit with no card needed (December 2026, see [Deepgram's prices](https://deepgram.com/pricing)). At about 2 to 9 US cents a video, that is a lot of videos.
+2. There, open **Settings**, then **API Keys**, and press **Create a New API Key**. Copy it: it is shown only once.
+3. In Kitab Clipper, open **Settings**, paste it under **Deepgram API key** and press **Save and close**.
+
+Karim is now chosen for you, unless you had already picked another voice: then press **Use Karim** under the voice list.
+
+## Other voices
+
+- **Built-in voices**, the backup: free and offline, but less natural, and they may say names wrong.
+- **Other Deepgram voices:** more accents, and Usman, who reads Urdu.
 - **Your own voice:** read from a teleprompter in the app, or use an audio file.
-- **Deepgram voices** (optional): more natural, need the internet and a Deepgram key. See the costs below.
 - **Say it like this:** in Settings, write how a name should sound. It works for every voice, and the app offers to remake videos that say a word you changed.
 - **A poem behind the voice** (optional): choose a recording, and it plays quietly under the voice. Each video starts at a different line.
 
@@ -91,13 +107,13 @@ The app comes with 246 free pictures (public domain or CC0), each checked by han
 
 ## What a video costs
 
-Nothing, unless you choose an online extra. These are the costs per video, measured on real blurbs at December 2026 prices:
+With Karim, a few cents. With the built-in voices, nothing. These are the costs per video, measured on real blurbs at December 2026 prices:
 
 | | 30 seconds | 60 seconds | Full blurb |
 | --- | --- | --- | --- |
+| **Karim** (recommended) and the other Deepgram Flux voices | about 2¢ | 4¢ to 5¢ | 5¢ to 9¢ |
 | Built-in voice, or your own | Free | Free | Free |
-| Deepgram (Aura voices) | about 1¢ | about 3¢ | 3¢ to 6¢ |
-| Deepgram Flux (Karim and other newer voices) | about 2¢ | 4¢ to 5¢ | 5¢ to 9¢ |
+| Deepgram's older Aura voices | about 1¢ | about 3¢ | 3¢ to 6¢ |
 | OpenAI bookcase pictures | Free after they're made | Free after they're made | Free after they're made |
 
 - **OpenAI is not charged per video.** It is only used when you press **Make bookcase pictures**: about 4¢ to 6¢ a picture, up to 12 pictures, then reused in every video.
@@ -114,15 +130,15 @@ Kitab Clipper comes with a skill, so you can ask Claude for a video without open
 
 **[How the skill works, what to say, and what it won't do](docs/claude-skill.md)**
 
-## Keys (all optional)
+## Keys
 
-Kitab Clipper works without any keys. Each one adds something, and is stored only on your computer:
+**Deepgram is the one to add.** The app opens and makes videos without any keys, but it is made to be used with Karim. Keys are stored only on your computer:
 
 | Key | What it adds |
 | --- | --- |
-| Google Cloud | Looking up page counts on Google Books, and translating with your glossary followed exactly. Without it, books that aren't in English can still be translated: **Open in Google Translate** opens Google's own translation page in a window, with the title and blurb already in it. |
-| Deepgram | The online voices. |
-| OpenAI | AI-made bookcase pictures for the opening and the table (about 4 to 6 US cents a picture, only when you ask). |
+| **Deepgram** (recommended) | Karim, the voice the app is made for, and the other online voices. |
+| Google Cloud (optional) | Looking up page counts on Google Books, and translating with your glossary followed exactly. Without it, books that aren't in English can still be translated: **Open in Google Translate** opens Google's own translation page in a window, with the title and blurb already in it. |
+| OpenAI (optional) | AI-made bookcase pictures for the opening and the table (about 4 to 6 US cents a picture, only when you ask). |
 
 ## What it never does
 

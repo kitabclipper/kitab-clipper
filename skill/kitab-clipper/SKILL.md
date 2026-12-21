@@ -33,7 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<this folder>\kc.ps1" list
 4. `render <book_id> <length> <voice> <layout> <motion> <outro> <language> <opening> <options-json>`
 
 ```powershell
-kc.ps1 render signs-of-the-living-god 60 am_michael scenes gentle on en on -OptionsFile options.json
+kc.ps1 render signs-of-the-living-god 60 deepgram:flux:karim scenes gentle on en on -OptionsFile options.json
 ```
 
 | Setting | Values |
@@ -56,13 +56,13 @@ The options file (all optional):
 - `book_pictures`: `all`, or `covers` for front and back only.
 - `poem`: the saved recitation behind the voice; `poem_level` is `quiet`, `low` or `medium`.
 
-Unless told otherwise, use `180 am_michael cover gentle on en on`. The answer's `video` is the finished file. Tell the person its `warnings`.
+Kitab Clipper is made to be used with Deepgram's Karim voice. Unless told otherwise, use `180 deepgram:flux:karim cover gentle on en on` when `voices` lists him (rule 4 applies the first time). If he isn't listed, say that the app is made for Karim and that a Deepgram key goes in its Settings, then offer `am_michael` as the free backup. The answer's `video` is the finished file. Tell the person its `warnings`.
 
-`voices` lists every voice. For a person who wants the most natural English, suggest `deepgram:flux:karim` if it is listed.
+`voices` lists every voice.
 
 ## Several books in one video
 
-`render-list` **JSON** `{"books": ["id1", "id2"], "title": "2 books on prayer", "voice": "am_michael", "per_book": 30, "layout": "cover", "motion": "gentle", "table": {}}`. Two to five books, 20, 30 or 45 seconds each, 3 minutes at most. `table` takes the options above.
+`render-list` **JSON** `{"books": ["id1", "id2"], "title": "2 books on prayer", "voice": "deepgram:flux:karim", "per_book": 30, "layout": "cover", "motion": "gentle", "table": {}}`. Two to five books, 20, 30 or 45 seconds each, 3 minutes at most. `table` takes the options above.
 
 ## Add or fix a book
 

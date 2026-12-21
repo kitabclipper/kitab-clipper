@@ -77,6 +77,10 @@
                  aria-label="Search voices" aria-controls="list-voice" aria-describedby="list-voice-search-note" autocomplete="off" spellcheck="false">
           <p class="fine-print voice-search-note" id="list-voice-search-note" role="status" aria-live="polite"></p>
           <select id="list-voice" disabled><option>Loading voices…</option></select>
+          <div class="voice-advice" id="list-voice-advice" hidden>
+                <p class="fine-print" role="status"></p>
+                <button type="button" class="btn"></button>
+              </div>
         </div>
         <p class="fine-print" id="list-estimate">Starts with the title read over all the covers, then each book's title and the start of its blurb, and ends with every cover, its price and where to find them.</p>
         <button type="button" class="btn btn-primary btn-wide" id="list-render" disabled>Make list video</button>
@@ -308,6 +312,10 @@
                 <button type="button" class="btn play-btn" id="voice-play" aria-label="Play a sample of this voice">Play</button>
               </div>
               <p class="fine-print voice-play-note" id="voice-play-note" role="status" aria-live="polite"></p>
+              <div class="voice-advice" id="voice-advice" hidden>
+                <p class="fine-print" role="status"></p>
+                <button type="button" class="btn"></button>
+              </div>
             </div>
             <button type="button" class="btn btn-quiet compare-voices" id="compare-voices">Hear all the voices</button>
 
@@ -667,14 +675,7 @@
       <p class="fine-print">Saved on this computer only, inside the Kitab Clipper folder.</p>
 
       <label class="field">
-        <span>Google Cloud API key</span>
-        <input name="google_api_key" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-status">
-      </label>
-      <p class="fine-print field-note" id="key-status"></p>
-      <button type="button" class="btn btn-quiet" id="remove-key-btn" hidden>Remove the saved key</button>
-
-      <label class="field">
-        <span>Deepgram API key <em>(optional, online voices)</em></span>
+        <span>Deepgram API key <em>(recommended: adds the Karim voice)</em></span>
         <input name="deepgram_api_key" type="password" autocomplete="off" spellcheck="false" aria-describedby="deepgram-status">
       </label>
       <p class="fine-print field-note" id="deepgram-status"></p>
@@ -693,6 +694,13 @@
         <label class="check-field"><input type="radio" name="deepgram_pace" value="fastest"><span>Faster (20%)</span></label>
         <p class="fine-print field-note">Karim and the other online readers slow down around names. Played faster with the pitch kept. Changing this costs nothing: Deepgram's recording is kept and only played back faster.</p>
       </fieldset>
+
+      <label class="field">
+        <span>Google Cloud API key <em>(optional)</em></span>
+        <input name="google_api_key" type="password" autocomplete="off" spellcheck="false" aria-describedby="key-status">
+      </label>
+      <p class="fine-print field-note" id="key-status"></p>
+      <button type="button" class="btn btn-quiet" id="remove-key-btn" hidden>Remove the saved key</button>
 
       <label class="field glossary-field">
         <span>Say it like this <em>(optional, every voice)</em></span>

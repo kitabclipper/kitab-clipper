@@ -49,14 +49,35 @@ _CLAUSE_END = re.compile(r"[,;:]['\"”’)]*$")
 _SENTENCE_END = re.compile(r"[.!?۔؟।]['\"”’)]*$")
 
 
+# Store text often loses the space after a full stop: "its Founder(sa).Hadrat".
+_RUN_ON = re.compile(r"(?<=[a-z0-9)])([.!?])(?=[A-Z][a-z])|(?<=\d)(\))(?=[A-Z][a-z])")
+_NUMERALS = ("one two three four five six seven eight nine ten eleven twelve".split())
+_ROMAN = {r: w for r, w in zip("I II III IV V VI VII VIII IX X XI XII".split(), _NUMERALS)}
+_NUMBERED = re.compile(r"\b((?:Part|Volume|Vol\.|Chapter|Book|Section)s?\s+)([IVX]+(?:(?:\s*,\s*|\s*[-–]\s*|\s+(?:and|to|&)\s+)[IVX]+)*)\b")
+
+
+def _say_numerals(text: str) -> str:
+    """"Parts I and II" as "Parts one and two": voices read a lone "II" as a
+    word. Only after a word such as Part or Volume, so the "I" that means a
+    person is never touched."""
+    def words(m: re.Match) -> str:
+        if m[2] == "I" and m[1].lower().startswith(("book", "section", "chapter")):
+            return m[0]  # "the book I wrote"
+        return m[1] + re.sub(r"[IVX]+", lambda r: _ROMAN.get(r[0], r[0]), m[2])
+
+    return _NUMBERED.sub(words, text)
+
+
 def for_voice(text: str) -> str:
-    """What the voice is given: honorifics and years spelled out ("1896" as
-    "eighteen ninety-six"), and transliteration marks (ā, ḥ, ‘) as plain
-    letters. Captions keep the text as written."""
+    """What the voice is given: honorifics, years and part numbers spelled out
+    ("1896" as "eighteen ninety-six"), a missing space after a full stop put
+    back, and transliteration marks (ā, ḥ, ‘) as plain letters. Captions keep
+    the text as written."""
     from .say_as import apply
     from .years import say_years
 
-    return plain_letters(say_years(apply(speakable(text))))
+    text = _RUN_ON.sub(lambda m: m[0] + " ", speakable(text))
+    return plain_letters(say_years(apply(_say_numerals(text))))
 
 
 def _spoken_weight(word: str) -> float:

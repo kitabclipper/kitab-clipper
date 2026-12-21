@@ -20,6 +20,7 @@ const state = {
 const RTL = new Set(["ur", "ar", "fa"]);
 
 const VOICE_GROUPS = {
+  recommended: "Recommended",
   "deepgram-flux": "Deepgram Flux, male (online, newest)",
   "deepgram-m": "Deepgram, male (online)",
   "deepgram-f": "Deepgram, female (online)",
@@ -31,7 +32,10 @@ const VOICE_GROUPS = {
   bf: "British, female",
   bm: "British, male",
 };
-const DEFAULT_VOICE = "am_michael";
+const DEFAULT_VOICE = "am_michael"; // without a Deepgram key
+// The voice Kitab Clipper is made for. Used from the start once a key is saved.
+const KARIM = "deepgram:flux:karim";
+const startingVoice = (voices) => (voices.some((v) => v.id === KARIM) ? KARIM : DEFAULT_VOICE);
 
 const SOURCE_LABEL = {
   store: "from the store",
@@ -301,6 +305,47 @@ for (const radio of document.querySelectorAll('input[name="video-language"]')) {
 
 const voiceKey = () => (spokenLanguage() === "en" ? "kc-voice" : `kc-voice-${spokenLanguage()}`);
 
+// Karim first, in a group of his own, then the rest in their groups.
+function groupVoices(voices) {
+  const groups = {};
+  const karim = voices.find((v) => v.id === KARIM);
+  if (karim) groups.recommended = [karim];
+  for (const v of voices) if (v !== karim) (groups[v.group] ??= []).push(v);
+  return groups;
+}
+
+const voiceGroup = (group, voices) => el("optgroup", { label: VOICE_GROUPS[group] ?? group },
+  ...voices.map((v) => el("option", { value: v.id, textContent: v.label })));
+
+// Under the voice list: says the app is made for Karim, with one button to
+// get there (add a key, or switch to him).
+function adviseVoice(selectId, boxId, voices, language = "en") {
+  const select = $(selectId);
+  const box = $(boxId);
+  const [text, button] = box.children;
+  const hasKarim = voices.some((v) => v.id === KARIM);
+  box.hidden = language !== "en" || !voices.length;
+  if (select.value === KARIM) {
+    text.textContent = "Kitab Clipper is made for this voice. Karim reads online with your Deepgram credit: about 2 to 9 US cents a video.";
+    button.hidden = true;
+    return;
+  }
+  button.hidden = false;
+  text.textContent = hasKarim
+    ? "Kitab Clipper is made for Karim, who says Islamic names best. Other voices work, but may say names wrong."
+    : "Kitab Clipper is made to be used with Deepgram and its Karim voice, who says Islamic names best. The built-in voices are a backup: free and offline, but less natural.";
+  button.textContent = hasKarim ? "Use Karim" : "Add a Deepgram key";
+  button.onclick = () => {
+    if (!hasKarim) {
+      openSettings("deepgram_api_key");
+      return;
+    }
+    select.value = KARIM;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    select.focus();
+  };
+}
+
 async function loadVoices() {
   const select = $("voice-select");
   const language = spokenLanguage();
@@ -313,29 +358,31 @@ async function loadVoices() {
     $("render-progress").classList.add("is-error");
     return;
   }
-  const groups = {};
-  for (const v of state.voices) (groups[v.group] ??= []).push(v);
+  const groups = groupVoices(state.voices);
   select.replaceChildren(
+    ...(groups.recommended ? [voiceGroup("recommended", groups.recommended)] : []),
     el("optgroup", { label: "Your voice" }, el("option", { value: "recording", textContent: "My own recording" })),
   );
   for (const [group, voices] of Object.entries(groups)) {
-    const og = el("optgroup", { label: VOICE_GROUPS[group] ?? group });
-    for (const v of voices) og.append(el("option", { value: v.id, textContent: v.label }));
-    select.append(og);
+    if (group !== "recommended") select.append(voiceGroup(group, voices));
   }
   // English starts on the default voice; another language on its first
   // voice, or your own recording when there is no voice for it.
-  const fallback = language === "en" ? DEFAULT_VOICE : state.voices[0]?.id ?? "recording";
+  const fallback = language === "en" ? startingVoice(state.voices) : state.voices[0]?.id ?? "recording";
   select.value = localStorage.getItem(voiceKey()) ?? fallback;
   if (!select.value) select.value = fallback;
   select.disabled = false;
   state.voiceSearch?.main();
+  adviseVoice("voice-select", "voice-advice", state.voices, language);
   updateVideoLanguageNote();
   updateOwnVoice();
   $("voice-play").hidden = usingOwnVoice();
 }
 
-$("voice-select").addEventListener("change", (e) => localStorage.setItem(voiceKey(), e.target.value));
+$("voice-select").addEventListener("change", (e) => {
+  localStorage.setItem(voiceKey(), e.target.value);
+  adviseVoice("voice-select", "voice-advice", state.voices ?? [], spokenLanguage());
+});
 
 // ---------- Voice search ----------
 // A dropdown cannot hold a search box, so a box above it narrows the list:
@@ -2195,7 +2242,7 @@ function showKeyStatus() {
   $("remove-key-btn").hidden = !s?.google_key_set;
   $("deepgram-status").textContent = s?.deepgram_key_set
     ? `A key ending ${s.deepgram_key_hint} is saved, and the Deepgram voices are in the voice list. Type a new one to replace it, or leave the box empty to keep it.`
-    : "Adds Deepgram's online voices to the voice list, including Karim, who reads English with an Arabic accent, and Usman, who reads Urdu. They need the internet. The newest (Flux) voices cost about 4.5 US cents per 1,000 characters, roughly 5 cents for a 60-second video; the older Aura-2 voices about 3 cents. Every sentence is kept once read, so making a video again costs nothing.";
+    : "Kitab Clipper is made to be used with Deepgram's Karim voice, who says Islamic names best. To get a key: sign up at console.deepgram.com, open Settings, then API Keys, press Create a New API Key, and paste it here. It also adds Usman, who reads Urdu. They need the internet. The newest (Flux) voices cost about 4.5 US cents per 1,000 characters, roughly 5 cents for a 60-second video; the older Aura-2 voices about 3 cents. Every sentence is kept once read, so making a video again costs nothing.";
   $("remove-deepgram-btn").hidden = !s?.deepgram_key_set;
   $("deepgram-limit-field").hidden = $("deepgram-spent").hidden = $("deepgram-pace-field").hidden = !s?.deepgram_key_set;
   const pace = document.querySelector(`input[name="deepgram_pace"][value="${s?.deepgram_pace ?? "faster"}"]`);
@@ -2306,7 +2353,8 @@ $("remove-deepgram-btn").addEventListener("click", async (e) => {
   }
 });
 
-$("open-settings").addEventListener("click", async () => {
+// `field`: the setting to put the cursor in, such as the Deepgram key.
+async function openSettings(field) {
   $("settings-form").reset();
   $("settings-error").hidden = true;
   await loadSettings();
@@ -2328,7 +2376,10 @@ $("open-settings").addEventListener("click", async () => {
   claudeSkill();
   resetUninstall();
   $("settings-dialog").showModal();
-});
+  if (field) $("settings-form").elements[field].focus();
+}
+
+$("open-settings").addEventListener("click", () => openSettings());
 
 $("settings-cancel").addEventListener("click", () => $("settings-dialog").close());
 
@@ -2389,7 +2440,10 @@ $("settings-form").addEventListener("submit", async (e) => {
     $("settings-dialog").close();
     if ((state.settings?.say_as ?? "") !== soundsBefore) offerResay();
     updateOutroNote();
-    if (deepgram) await loadVoices();
+    if (deepgram) {
+      listState.voicesLoaded = false; // the list tab reads them again too
+      await loadVoices();
+    }
     if (!$("result").hidden) loadPostTexts(true);
   }
 });
@@ -3003,15 +3057,14 @@ async function loadListVoices() {
   const select = $("list-voice");
   try {
     const voices = await engine(["voices", "en"]);
-    const groups = {};
-    for (const v of voices) (groups[v.group] ??= []).push(v);
-    select.replaceChildren(...Object.entries(groups).map(([group, list]) =>
-      el("optgroup", { label: VOICE_GROUPS[group] ?? group }, ...list.map((v) => el("option", { value: v.id, textContent: v.label })))));
-    select.value = localStorage.getItem("kc-list-voice") ?? DEFAULT_VOICE;
+    listState.voices = voices;
+    select.replaceChildren(...Object.entries(groupVoices(voices)).map(([group, list]) => voiceGroup(group, list)));
+    select.value = localStorage.getItem("kc-list-voice") ?? startingVoice(voices);
     if (!select.value) select.value = voices[0]?.id ?? "";
     select.disabled = false;
     listState.voicesLoaded = true;
     state.voiceSearch?.list();
+    adviseVoice("list-voice", "list-voice-advice", voices);
   } catch (err) {
     select.replaceChildren(el("option", { textContent: "Voices unavailable" }));
     $("list-progress").textContent = `The voices could not be loaded: ${err}`;
@@ -3020,7 +3073,10 @@ async function loadListVoices() {
   updateListButton();
 }
 
-$("list-voice").addEventListener("change", () => localStorage.setItem("kc-list-voice", $("list-voice").value));
+$("list-voice").addEventListener("change", () => {
+  localStorage.setItem("kc-list-voice", $("list-voice").value);
+  adviseVoice("list-voice", "list-voice-advice", listState.voices ?? []);
+});
 
 $("list-render").addEventListener("click", async () => {
   if (listState.rendering) return;
