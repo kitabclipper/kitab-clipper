@@ -73,7 +73,7 @@
         </fieldset>
         <div class="field">
           <label for="list-voice">Voice</label>
-          <input type="search" id="list-voice-search" class="voice-search" placeholder="Search voices: a name, an accent, Deepgram…"
+          <input type="search" id="list-voice-search" class="voice-search" placeholder="Search voices: a name, an accent, a company…"
                  aria-label="Search voices" aria-controls="list-voice" aria-describedby="list-voice-search-note" autocomplete="off" spellcheck="false">
           <p class="fine-print voice-search-note" id="list-voice-search-note" role="status" aria-live="polite"></p>
           <select id="list-voice" disabled><option>Loading voices…</option></select>
@@ -304,7 +304,7 @@
               <h4 id="group-sound">Sound</h4>
             <div class="field">
               <label for="voice-select">Voice</label>
-              <input type="search" id="voice-search" class="voice-search" placeholder="Search voices: a name, an accent, Deepgram…"
+              <input type="search" id="voice-search" class="voice-search" placeholder="Search voices: a name, an accent, a company…"
                      aria-label="Search voices" aria-controls="voice-select" aria-describedby="voice-search-note" autocomplete="off" spellcheck="false">
               <p class="fine-print voice-search-note" id="voice-search-note" role="status" aria-live="polite"></p>
               <div class="voice-row">
@@ -672,10 +672,23 @@
         </div>
         <p class="form-error" id="settings-error" role="alert" hidden></p>
       </div>
-      <p class="fine-print">Saved on this computer only, inside the Kitab Clipper folder.</p>
+      <p class="fine-print">Saved on this computer only, inside the Kitab Clipper folder. Your keys are also kept in Windows Credential Manager, so they are still here after an update or a new install.</p>
 
       <label class="field">
-        <span>Deepgram API key <em>(recommended: adds the Karim voice)</em></span>
+        <span>ElevenLabs API key <em>(recommended: adds the Brian voice)</em></span>
+        <input name="elevenlabs_api_key" type="password" autocomplete="off" spellcheck="false" aria-describedby="elevenlabs-status">
+      </label>
+      <p class="fine-print field-note" id="elevenlabs-status"></p>
+      <button type="button" class="btn btn-quiet" id="remove-elevenlabs-btn" hidden>Remove the ElevenLabs key</button>
+
+      <label class="field" id="elevenlabs-limit-field" hidden>
+        <span>ElevenLabs spending limit per month, in US dollars</span>
+        <input name="elevenlabs_monthly_limit" type="number" min="0" max="1000" step="0.5" inputmode="decimal" aria-describedby="elevenlabs-spent">
+      </label>
+      <p class="fine-print field-note" id="elevenlabs-spent" hidden></p>
+
+      <label class="field">
+        <span>Deepgram API key <em>(adds the Karim voice, and Usman for Urdu)</em></span>
         <input name="deepgram_api_key" type="password" autocomplete="off" spellcheck="false" aria-describedby="deepgram-status">
       </label>
       <p class="fine-print field-note" id="deepgram-status"></p>

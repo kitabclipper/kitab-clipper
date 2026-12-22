@@ -14,7 +14,7 @@ A skill is a small folder of instructions that Claude reads when your request fi
 ## What you need
 
 - Kitab Clipper installed on this computer, version 1.4.0 or newer.
-- A Deepgram key saved in Kitab Clipper's Settings, so Karim can read. The app is made for his voice; without a key, Claude offers a built-in one.
+- An ElevenLabs or Deepgram key saved in Kitab Clipper's Settings, so Brian or Karim can read. Without a key, Claude offers a built-in one.
 - Claude on the **same computer**: the Claude desktop app's **Code** tab, or Claude Code in a terminal. The Claude website and phone app can't reach programs on your computer, so the skill does not work there.
 
 ## Add it

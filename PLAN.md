@@ -183,13 +183,13 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - Captions: Arabic-script captions use a font that has the letters (bundled Noto when present in `vendor\fonts`, else Segoe UI), stay upright, and lay out right to left, including the gold word being spoken (every caption style detects its own direction; with a fixed left-to-right setting the highlight split an Urdu line into backwards pieces). Hindi and Bengali use Nirmala UI. English captions are unchanged.
     - Each language keeps its own video (`30s-ur`), recording, voice choice, posting words and Posted ticks.
     - Not doing (English only): the Noto Urdu and Arabic fonts, and Opus-MT offline translation. No downloads made.
-12. **Installer** (replaces portable packaging; built 2026-12-09, version 1.4.1):
-    - One file, "Kitab Clipper Setup 1.4.1.exe" (448 MB), with everything inside: the app, the engine, its own Python 3.12 with only the packages it needs, FFmpeg, the CLIP and Kokoro models and the stock picture pack. Nothing is downloaded while installing, so it works offline.
+12. **Installer** (replaces portable packaging; built 2026-12-09, version 1.5.0):
+    - One file, "Kitab Clipper Setup 1.5.0.exe" (448 MB), with everything inside: the app, the engine, its own Python 3.12 with only the packages it needs, FFmpeg, the CLIP and Kokoro models and the stock picture pack. Nothing is downloaded while installing, so it works offline.
     - Installs for the current Windows user in `%LOCALAPPDATA%\Programs\Kitab Clipper` (folder can be changed), with no administrator rights. Start menu shortcut, optional desktop shortcut, and an entry in Windows Settings, Installed apps, for removing it.
     - Updating: run a newer Setup over it. The program folders are replaced whole (no old files left behind); `data\` (books, videos, recordings, settings, keys) is never touched. Setup refuses, and changes nothing, while Kitab Clipper is open or anything is using its folders (it moves the old folders aside all at once before deleting, so it can never stop halfway).
     - Removing keeps `data\` unless "Also delete my books, videos and recordings" is ticked. Only the shortcuts Setup itself made are removed, never another shortcut with the same name.
     - The app's Python ignores any other Python on the PC (its settings and packages), so another install can't break it.
-    - For several laptops: `"Kitab Clipper Setup 1.4.1.exe" --quiet [--dir <folder>] [--no-desktop] [--log <file>]`, and `"Uninstall Kitab Clipper.exe" --uninstall --quiet [--delete-data]`.
+    - For several laptops: `"Kitab Clipper Setup 1.5.0.exe" --quiet [--dir <folder>] [--no-desktop] [--log <file>]`, and `"Uninstall Kitab Clipper.exe" --uninstall --quiet [--delete-data]`.
     - Built with `tools\build_installer.py` after the release build. Uploaded to the public GitHub repo's Releases.
     - Tested: install, render a video with the installed copy, update over it, refuse while open, remove keeping data, remove deleting data.
     - Not yet: an ARM64 version (needs ARM64 Python and FFmpeg builds), and code signing (Windows SmartScreen shows "unknown publisher" the first time).
@@ -280,6 +280,16 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 - The app is made to be used with Deepgram's Karim voice (client's choice): first in the voice list, chosen from the start once a key is saved, and said so under the voice list, in Settings, in the README and in the Claude skill. Built-in voices are the free backup.
 - Names Karim slipped on (Barahin-e-Ahmadiyya, Ghulam, Qadian, Tauhid, amibookstore) are respelled for him, each checked by listening back with speech-to-text. "Say it like this" comes first.
 - For every voice: "Parts I and II" is read "Parts one and two", and a missing space after a full stop is put back. Captions keep the text as written.
+
+## 26. Brian, an ElevenLabs voice (2026-12-22, version 1.5.0)
+
+- The client's reviewer picked Brian from thirteen voices reading the same script (ElevenLabs v4, stability 50, similarity 75). He is first in the voice list and the starting voice once an ElevenLabs key is saved. A voice already chosen stays chosen. Karim is still recommended, and George and Daniel are there too.
+- `engine/kitab/elevenlabs_voice.py` works like the Deepgram one: each sentence is kept once read, a monthly limit in dollars ($5 to start) and 6,000 characters a video are checked before sending, and the key goes only in a header. Each sentence is linked to the ones just before it, so the reading flows.
+- 8 US cents per 1,000 characters. Characters a plan includes count towards the limit too.
+- ElevenLabs' free plan has no commercial licence, and its pages do not say that pay as you go credit adds one, so Settings and the README say to use a paid plan.
+
+- Keys survive updates and new installs: the API keys and their monthly limits are also kept in Windows Credential Manager (`kept_keys.py`, entry "KitabClipper"), and come back when the app's own settings have never had them. A key removed in Settings is removed from both. The uninstaller's "Also delete my books, videos, recordings and saved keys" deletes them too.
+- Settings are written to a new file and swapped in, so a save cut short cannot damage them. A damaged file is set aside as `settings.damaged.json`. A saved key's box in Settings now says "Saved, ending ...".
 
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists

@@ -30,22 +30,22 @@ def as_known(name: str) -> str:
     return name
 
 
-# With a Deepgram voice his books name him in full: Karim and the other
+# With an online voice his books name him in full: Karim, Brian and the other
 # online readers say the name well (the client's choice, 2026-12-17).
 FULL_NAME = "Hazrat Mirza Ghulam Ahmad (as)"
 
 
 def for_voice(book, voice):
     """The book as an English video with this voice names its author: his
-    full name for a Deepgram voice, else as stored. The book on disk is
+    full name for an online voice, else as stored. The book on disk is
     never changed."""
     from dataclasses import replace
 
-    from . import deepgram_voice
+    from . import deepgram_voice, elevenlabs_voice
     from .mixed_voice import MixedVoice
 
     main = voice.main if isinstance(voice, MixedVoice) else voice
-    if book.author.value == PROMISED_MESSIAH and isinstance(main, deepgram_voice.DeepgramVoice):
+    if book.author.value == PROMISED_MESSIAH and isinstance(main, (deepgram_voice.DeepgramVoice, elevenlabs_voice.ElevenLabsVoice)):
         return replace(book, author=replace(book.author, value=FULL_NAME))
     return book
 

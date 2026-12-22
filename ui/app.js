@@ -21,6 +21,7 @@ const RTL = new Set(["ur", "ar", "fa"]);
 
 const VOICE_GROUPS = {
   recommended: "Recommended",
+  elevenlabs: "ElevenLabs, male (online)",
   "deepgram-flux": "Deepgram Flux, male (online, newest)",
   "deepgram-m": "Deepgram, male (online)",
   "deepgram-f": "Deepgram, female (online)",
@@ -32,10 +33,14 @@ const VOICE_GROUPS = {
   bf: "British, female",
   bm: "British, male",
 };
-const DEFAULT_VOICE = "am_michael"; // without a Deepgram key
-// The voice Kitab Clipper is made for. Used from the start once a key is saved.
+const DEFAULT_VOICE = "am_michael"; // without an online voice's key
+// The recommended voices, best first: each is listed once its key is saved,
+// and the first one listed is used until another voice is chosen.
+const BRIAN = "elevenlabs:brian";
 const KARIM = "deepgram:flux:karim";
-const startingVoice = (voices) => (voices.some((v) => v.id === KARIM) ? KARIM : DEFAULT_VOICE);
+const RECOMMENDED = [BRIAN, KARIM];
+const recommendedVoice = (voices) => RECOMMENDED.find((id) => voices.some((v) => v.id === id));
+const startingVoice = (voices) => recommendedVoice(voices) ?? DEFAULT_VOICE;
 
 const SOURCE_LABEL = {
   store: "from the store",
@@ -305,42 +310,45 @@ for (const radio of document.querySelectorAll('input[name="video-language"]')) {
 
 const voiceKey = () => (spokenLanguage() === "en" ? "kc-voice" : `kc-voice-${spokenLanguage()}`);
 
-// Karim first, in a group of his own, then the rest in their groups.
+// Brian and Karim first, in a group of their own, then the rest in their groups.
 function groupVoices(voices) {
   const groups = {};
-  const karim = voices.find((v) => v.id === KARIM);
-  if (karim) groups.recommended = [karim];
-  for (const v of voices) if (v !== karim) (groups[v.group] ??= []).push(v);
+  const best = RECOMMENDED.map((id) => voices.find((v) => v.id === id)).filter(Boolean);
+  if (best.length) groups.recommended = best;
+  for (const v of voices) if (!best.includes(v)) (groups[v.group] ??= []).push(v);
   return groups;
 }
 
 const voiceGroup = (group, voices) => el("optgroup", { label: VOICE_GROUPS[group] ?? group },
   ...voices.map((v) => el("option", { value: v.id, textContent: v.label })));
 
-// Under the voice list: says the app is made for Karim, with one button to
-// get there (add a key, or switch to him).
+// Under the voice list: what the chosen voice costs, or which one is better,
+// with one button to get there (add a key, or switch to it).
 function adviseVoice(selectId, boxId, voices, language = "en") {
   const select = $(selectId);
   const box = $(boxId);
   const [text, button] = box.children;
-  const hasKarim = voices.some((v) => v.id === KARIM);
+  const best = recommendedVoice(voices);
   box.hidden = language !== "en" || !voices.length;
-  if (select.value === KARIM) {
-    text.textContent = "Kitab Clipper is made for this voice. Karim reads online with your Deepgram credit: about 2 to 9 US cents a video.";
+  if (RECOMMENDED.includes(select.value)) {
+    text.textContent = select.value === BRIAN
+      ? "Recommended. Brian reads online with your ElevenLabs credit: about 9 US cents for a 60-second video, 22 for a full-length one."
+      : "Recommended. Karim reads online with your Deepgram credit: about 2 to 9 US cents a video.";
     button.hidden = true;
     return;
   }
   button.hidden = false;
-  text.textContent = hasKarim
-    ? "Kitab Clipper is made for Karim, who says Islamic names best. Other voices work, but may say names wrong."
-    : "Kitab Clipper is made to be used with Deepgram and its Karim voice, who says Islamic names best. The built-in voices are a backup: free and offline, but less natural.";
-  button.textContent = hasKarim ? "Use Karim" : "Add a Deepgram key";
+  const name = best === BRIAN ? "Brian" : "Karim";
+  text.textContent = best
+    ? `${name} is recommended. Other voices work, but may say Islamic names wrong.`
+    : "Kitab Clipper is made to be used with an online voice: Brian (ElevenLabs) or Karim (Deepgram). The built-in voices are a backup: free and offline, but less natural.";
+  button.textContent = best ? `Use ${name}` : "Add a voice key";
   button.onclick = () => {
-    if (!hasKarim) {
-      openSettings("deepgram_api_key");
+    if (!best) {
+      openSettings("elevenlabs_api_key");
       return;
     }
-    select.value = KARIM;
+    select.value = best;
     select.dispatchEvent(new Event("change", { bubbles: true }));
     select.focus();
   };
@@ -416,7 +424,7 @@ function filterVoices(select, query, note) {
     group.hidden = !any;
   }
   if (!terms.length) note.textContent = "";
-  else if (!shown) note.textContent = "No voice matches. Try a name (Karim), an accent (British, Indian) or Deepgram.";
+  else if (!shown) note.textContent = "No voice matches. Try a name (Brian, Karim), an accent (British, Indian), ElevenLabs or Deepgram.";
   else note.textContent = `${shown} of ${total} voices match. Enter picks the first.`;
   return terms.length ? first : null;
 }
@@ -2234,15 +2242,34 @@ async function loadSettings() {
   }
 }
 
+// The key itself is never sent back to the window, so a saved key's box is
+// empty. Its placeholder says a key is there.
+function showKeySaved(name, saved, hint) {
+  $("settings-form").elements[name].placeholder = saved ? `Saved, ending ${hint}` : "";
+}
+
 function showKeyStatus() {
   const s = state.settings;
+  showKeySaved("google_api_key", s?.google_key_set, s?.google_key_hint);
+  showKeySaved("deepgram_api_key", s?.deepgram_key_set, s?.deepgram_key_hint);
+  showKeySaved("elevenlabs_api_key", s?.elevenlabs_key_set, s?.elevenlabs_key_hint);
   $("key-status").textContent = s?.google_key_set
     ? `A key ending ${s.google_key_hint} is saved. Type a new one to replace it, or leave the box empty to keep it.`
     : "Needed for Google Books lookups and translation. Without it, everything else still works offline.";
   $("remove-key-btn").hidden = !s?.google_key_set;
   $("deepgram-status").textContent = s?.deepgram_key_set
     ? `A key ending ${s.deepgram_key_hint} is saved, and the Deepgram voices are in the voice list. Type a new one to replace it, or leave the box empty to keep it.`
-    : "Kitab Clipper is made to be used with Deepgram's Karim voice, who says Islamic names best. To get a key: sign up at console.deepgram.com, open Settings, then API Keys, press Create a New API Key, and paste it here. It also adds Usman, who reads Urdu. They need the internet. The newest (Flux) voices cost about 4.5 US cents per 1,000 characters, roughly 5 cents for a 60-second video; the older Aura-2 voices about 3 cents. Every sentence is kept once read, so making a video again costs nothing.";
+    : "Adds Karim, who says Islamic names well and costs less than Brian. To get a key: sign up at console.deepgram.com, open Settings, then API Keys, press Create a New API Key, and paste it here. It also adds Usman, who reads Urdu. They need the internet. The newest (Flux) voices cost about 4.5 US cents per 1,000 characters, roughly 5 cents for a 60-second video; the older Aura-2 voices about 3 cents. Every sentence is kept once read, so making a video again costs nothing.";
+  $("elevenlabs-status").textContent = s?.elevenlabs_key_set
+    ? `A key ending ${s.elevenlabs_key_hint} is saved, and the ElevenLabs voices are in the voice list. Type a new one to replace it, or leave the box empty to keep it.`
+    : "Adds Brian, a deep, natural narrator. To get a key: sign in at elevenlabs.io, open the API Keys page, create a key with Text to Speech access, and paste it here. It needs the internet and costs about 8 US cents per 1,000 characters, roughly 9 cents for a 60-second video. Every sentence is kept once read, so making a video again costs nothing. ElevenLabs' free plan is for non-commercial use, and adding pay as you go credit does not appear to change that. For videos that promote books, use a paid plan (Starter or higher).";
+  $("remove-elevenlabs-btn").hidden = !s?.elevenlabs_key_set;
+  $("elevenlabs-limit-field").hidden = $("elevenlabs-spent").hidden = !s?.elevenlabs_key_set;
+  if (s?.elevenlabs_key_set) {
+    $("settings-form").elements.elevenlabs_monthly_limit.value = s.elevenlabs_monthly_limit;
+    $("elevenlabs-spent").textContent = `Used this month: about $${s.elevenlabs_spent.toFixed(2)} of $${Number(s.elevenlabs_monthly_limit).toFixed(2)}, counting anything your plan already includes. `
+      + "A video that would go over the limit stops before the next sentence is sent. One video can never send more than 6,000 characters (about 48 cents). Set 0 to stop all ElevenLabs use.";
+  }
   $("remove-deepgram-btn").hidden = !s?.deepgram_key_set;
   $("deepgram-limit-field").hidden = $("deepgram-spent").hidden = $("deepgram-pace-field").hidden = !s?.deepgram_key_set;
   const pace = document.querySelector(`input[name="deepgram_pace"][value="${s?.deepgram_pace ?? "faster"}"]`);
@@ -2285,6 +2312,7 @@ function showBookcase() {
   else note = `${pics.length} picture${pics.length === 1 ? "" : "s"}. They are made once and reused, so videos never cost anything.`;
   $("bookcase-note").textContent = note;
 
+  showKeySaved("openai_api_key", keySet, s.openai_key_hint);
   $("openai-status").textContent = keySet
     ? `A key ending ${s.openai_key_hint} is saved. It is only used when you press "Make bookcase pictures". Type a new one to replace it, or leave the box empty to keep it.`
     : "Only for making AI bookcase pictures, and only when you press the button. About 4 to 6 US cents a picture.";
@@ -2341,6 +2369,16 @@ $("remove-openai-btn").addEventListener("click", async (e) => {
   if (await saveSettings({ openai_api_key: "" }, e.currentTarget, "Removing…")) {
     showBookcase();
     $("settings-form").elements.openai_api_key.focus();
+  }
+});
+
+$("remove-elevenlabs-btn").addEventListener("click", async (e) => {
+  if (!confirm("Remove the saved ElevenLabs key? The ElevenLabs voices leave the voice list until you add one again.")) return;
+  if (await saveSettings({ elevenlabs_api_key: "" }, e.currentTarget, "Removing…")) {
+    showKeyStatus();
+    listState.voicesLoaded = false; // the list tab reads them again too
+    await loadVoices();
+    $("settings-form").elements.elevenlabs_api_key.focus();
   }
 });
 
@@ -2425,6 +2463,11 @@ $("settings-form").addEventListener("submit", async (e) => {
   if (key) payload.google_api_key = key;
   const deepgram = form.deepgram_api_key.value.trim();
   if (deepgram) payload.deepgram_api_key = deepgram;
+  const elevenlabs = form.elevenlabs_api_key.value.trim();
+  if (elevenlabs) payload.elevenlabs_api_key = elevenlabs;
+  if (!$("elevenlabs-limit-field").hidden && form.elevenlabs_monthly_limit.value !== "") {
+    payload.elevenlabs_monthly_limit = Number(form.elevenlabs_monthly_limit.value);
+  }
   payload.bookcase_style = form.bookcase_style.value || "drawn";
   const openai = form.openai_api_key.value.trim();
   if (openai) payload.openai_api_key = openai;
@@ -2440,7 +2483,7 @@ $("settings-form").addEventListener("submit", async (e) => {
     $("settings-dialog").close();
     if ((state.settings?.say_as ?? "") !== soundsBefore) offerResay();
     updateOutroNote();
-    if (deepgram) {
+    if (deepgram || elevenlabs) {
       listState.voicesLoaded = false; // the list tab reads them again too
       await loadVoices();
     }
@@ -2711,7 +2754,7 @@ async function offerResay() {
       el("span", { textContent: `${book.title.value}, ${length}: ${render.resay.join(", ")}` })));
   }));
   resay.found = found;
-  $("resay-cost").textContent = "Videos read by Deepgram pay again only for the sentences that changed.";
+  $("resay-cost").textContent = "Videos read by ElevenLabs or Deepgram pay again only for the sentences that changed.";
   $("resay-progress").textContent = "";
   $("resay-close").textContent = "Not now";
   $("resay-go").hidden = false;

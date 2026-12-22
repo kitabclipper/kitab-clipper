@@ -391,6 +391,8 @@ def cmd_settings_set(payload: dict) -> dict:
         changes["check_updates"] = bool(payload["check_updates"])
     if "deepgram_api_key" in payload:
         changes["deepgram_api_key"] = str(payload["deepgram_api_key"]).strip()
+    if "elevenlabs_api_key" in payload:
+        changes["elevenlabs_api_key"] = str(payload["elevenlabs_api_key"]).strip()
     if "openai_api_key" in payload:
         changes["openai_api_key"] = str(payload["openai_api_key"]).strip()
     if "imagegen_monthly_limit" in payload:
@@ -405,6 +407,11 @@ def cmd_settings_set(payload: dict) -> dict:
             changes["deepgram_monthly_limit"] = round(min(1000.0, max(0.0, float(payload["deepgram_monthly_limit"]))), 2)
         except (TypeError, ValueError):
             raise ValueError("The Deepgram monthly limit must be a number of US dollars, like 5.") from None
+    if "elevenlabs_monthly_limit" in payload:
+        try:
+            changes["elevenlabs_monthly_limit"] = round(min(1000.0, max(0.0, float(payload["elevenlabs_monthly_limit"]))), 2)
+        except (TypeError, ValueError):
+            raise ValueError("The ElevenLabs monthly limit must be a number of US dollars, like 5.") from None
     if "deepgram_pace" in payload:
         from . import deepgram_voice
 
@@ -497,7 +504,7 @@ def cmd_voice_samples(payload: dict) -> dict:
 def make_voice(spec: str, language: str = "en"):
     """A built-in Kokoro voice or blend, or a plug-in ("plugin:<name>"),
     speaking `language` (the video's language)."""
-    from . import deepgram_voice, plugin_voice
+    from . import deepgram_voice, elevenlabs_voice, plugin_voice
     from .voice import KokoroVoice, kokoro_lang
 
     if spec.startswith(plugin_voice.PREFIX):
@@ -506,6 +513,10 @@ def make_voice(spec: str, language: str = "en"):
         settings = google.load_settings()
         return deepgram_voice.DeepgramVoice(spec, settings.get("deepgram_api_key", ""), limit=deepgram_voice.monthly_limit(settings),
                                             language=language, pace=deepgram_voice.pace_factor(settings))
+    if spec.startswith(elevenlabs_voice.PREFIX):
+        settings = google.load_settings()
+        return elevenlabs_voice.ElevenLabsVoice(spec, settings.get("elevenlabs_api_key", ""),
+                                                limit=elevenlabs_voice.monthly_limit(settings))
     return KokoroVoice(spec, lang=kokoro_lang(language))
 
 
@@ -528,26 +539,31 @@ def cmd_voices(language: str = "en") -> list[dict]:
     from . import plugin_voice
 
     built_in = [{"id": v, "label": voice_label(v), "group": "blend" if "+" in v else v[:2]} for v in blends + plain]
-    # Deepgram's voices appear once a key is saved in Settings.
-    from . import deepgram_voice
+    # The online voices appear once their key is saved in Settings.
+    from . import deepgram_voice, elevenlabs_voice
 
-    online = deepgram_voice.voices() if google.load_settings().get("deepgram_api_key") else []
+    settings = google.load_settings()
+    online = elevenlabs_voice.voices() if settings.get("elevenlabs_api_key") else []
+    online += deepgram_voice.voices() if settings.get("deepgram_api_key") else []
     return plugin_voice.available() + built_in + online
 
 
-def deepgram_note(voice) -> list[str]:
-    """What Deepgram read for this video, and roughly what it cost."""
-    from . import deepgram_voice
+def online_note(voice) -> list[str]:
+    """What the online voices read for this video, and roughly what it cost."""
+    from . import deepgram_voice, elevenlabs_voice
     from .mixed_voice import MixedVoice
 
     parts = [voice.main, voice._urdu] if isinstance(voice, MixedVoice) else [voice]
-    online = [v for v in parts if isinstance(v, deepgram_voice.DeepgramVoice)]
-    if not online:
-        return []
-    sent = sum(v.characters for v in online)
-    cost = sum(v.characters / 1000 * v.price for v in online)
-    return [f"Read online by Deepgram: {sent:,} characters, about ${cost:.2f}." if sent
-            else "Read by Deepgram earlier and reused, so nothing was charged this time."]
+    notes = []
+    for company, kind in (("ElevenLabs", elevenlabs_voice.ElevenLabsVoice), ("Deepgram", deepgram_voice.DeepgramVoice)):
+        online = [v for v in parts if isinstance(v, kind)]
+        if not online:
+            continue
+        sent = sum(v.characters for v in online)
+        cost = sum(v.characters / 1000 * v.price for v in online)
+        notes.append(f"Read online by {company}: {sent:,} characters, about ${cost:.2f}." if sent
+                     else f"Read by {company} earlier and reused, so nothing was charged this time.")
+    return notes
 
 
 def _table_options(raw: str) -> dict:
@@ -633,7 +649,7 @@ def cmd_estimate(payload: dict) -> dict:
     from .script import WORDS_PER_SECOND
 
     voice = str(payload.get("voice", ""))
-    kind = "none" if voice == "recording" else "deepgram" if voice.startswith("deepgram:") else "voice"
+    kind = "none" if voice == "recording" else "deepgram" if voice.startswith(("deepgram:", "elevenlabs:")) else "voice"
     layout, background = str(payload.get("layout", "cover")), str(payload.get("background", "blur"))
     if payload.get("books"):
         video = int(payload["books"]) * int(payload.get("per_book", 30)) + 12
@@ -670,7 +686,7 @@ def cmd_render(book_id: str, length: int, voice_name: str, layout: str = "cover"
                         opening=(settings.get("bookcase_style", "drawn") if opening == "on" else None),
                         shelves_style=settings.get("bookcase_style", "drawn"),
                         table_options=_table_options(table))
-    result.warnings += deepgram_note(voice)
+    result.warnings += online_note(voice)
     choices = {"length": length, "voice": voice_name, "layout": layout, "motion": motion, "outro": outro,
                "language": language, "opening": opening, "table": _table_options(table)}
     made.save(result.video, result.script.text, choices)
@@ -822,7 +838,7 @@ def cmd_render_list(payload: dict) -> dict:
                                    str(payload.get("motion", "gentle")), _table_options(json.dumps(payload.get("table") or {})),
                                    on_progress=lambda s: _emit({"progress": s}))
     poem_note = _add_poem(result.video, payload.get("table") or {})
-    return {"video": str(result.video), "seconds": round(result.seconds, 1), "warnings": result.warnings + deepgram_note(voice) + poem_note,
+    return {"video": str(result.video), "seconds": round(result.seconds, 1), "warnings": result.warnings + online_note(voice) + poem_note,
             "texts": result.texts}
 
 

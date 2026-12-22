@@ -10,15 +10,18 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import paths
+from . import kept_keys, paths
 from .honorifics import protected_spans
 
 SETTINGS = paths.DATA / "settings.json"
+_APP_SETTINGS = SETTINGS  # tests and tools that use another file never touch the kept keys
 BOOKS_URL = "https://www.googleapis.com/books/v1/volumes"
 TRANSLATE_URL = "https://translation.googleapis.com/language/translate/v2"
 TIMEOUT = 20
@@ -51,17 +54,70 @@ def _deepgram():
     return deepgram_voice
 
 
+def _elevenlabs_public(s: dict) -> dict:
+    from . import elevenlabs_voice
+    key = s.get("elevenlabs_api_key", "")
+    return {
+        "elevenlabs_key_set": bool(key),
+        "elevenlabs_key_hint": f"…{key[-4:]}" if len(key) >= 8 else "",
+        "elevenlabs_monthly_limit": elevenlabs_voice.monthly_limit(s),
+        "elevenlabs_spent": round(elevenlabs_voice.spent_dollars(), 2),
+    }
+
+
+def _settings_file() -> tuple[dict, bool]:
+    """The settings on disk, and whether the file is damaged."""
+    try:
+        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}, False
+    except ValueError:
+        return {}, True
+    return (settings, False) if isinstance(settings, dict) else ({}, True)
+
+
 def load_settings() -> dict:
-    if SETTINGS.exists():
-        return json.loads(SETTINGS.read_text(encoding="utf-8"))
-    return {}
+    """The saved settings. A key this copy of the app has never had comes back
+    from Windows Credential Manager; one the person removed is saved as "",
+    so it stays removed."""
+    settings, _ = _settings_file()
+    if SETTINGS != _APP_SETTINGS:
+        return settings
+    kept = kept_keys.read()
+    merged = {**kept, **settings}
+    # Keys saved before 1.5.0 get their second copy the first time they are read.
+    if any(merged.get(k) and k not in kept for k in kept_keys.KEYS):
+        kept_keys.write(merged)
+    return merged
 
 
 def save_settings(changes: dict) -> dict:
     settings = {**load_settings(), **changes}
     SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+    if _settings_file()[1]:  # keep a damaged file to look at, rather than write over it
+        _replace(SETTINGS, SETTINGS.with_name("settings.damaged.json"))
+    # Written beside it, then swapped in whole, so closing the app or losing
+    # power halfway never leaves half a file.
+    new = SETTINGS.with_name(f"settings.{os.getpid()}.tmp")
+    new.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        _replace(new, SETTINGS)
+    finally:
+        new.unlink(missing_ok=True)
+    if SETTINGS == _APP_SETTINGS:
+        kept_keys.write(settings)
     return settings
+
+
+def _replace(source, target) -> None:
+    """Windows refuses while another part of the app is reading the file, so try for a second."""
+    for wait in (0.05,) * 20:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    os.replace(source, target)
 
 
 def _say_as_text(s: dict) -> str:
@@ -86,6 +142,7 @@ def public_settings() -> dict:
         "deepgram_key_set": bool(s.get("deepgram_api_key", "")),
         "deepgram_monthly_limit": _deepgram().monthly_limit(s),
         "deepgram_spent": round(_deepgram().spent_dollars(), 2),
+        **_elevenlabs_public(s),
         "say_as": _say_as_text(s),
         "deepgram_pace": s.get("deepgram_pace", _deepgram().DEFAULT_PACE),
         "deepgram_key_hint": f"…{s.get('deepgram_api_key', '')[-4:]}" if len(s.get("deepgram_api_key", "")) >= 8 else "",

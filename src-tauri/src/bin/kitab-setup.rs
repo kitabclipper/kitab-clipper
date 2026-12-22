@@ -272,6 +272,14 @@ fn install_files(progress: &dyn Fn(u64, u64, &str), dir: &Path, desktop_link: bo
     Ok(())
 }
 
+/// The engine keeps a second copy of the API keys in Windows Credential
+/// Manager (kept_keys.py). Deleting the data deletes that too.
+fn forget_keys() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let _ = std::process::Command::new("cmdkey").arg("/delete:KitabClipper").creation_flags(CREATE_NO_WINDOW).output();
+}
+
 fn remove_app(dir: &Path, delete_data: bool) -> Result<(), String> {
     if !dir.join(APP_EXE).exists() && !dir.join(UNINSTALL_EXE).exists() {
         return Err(format!("Kitab Clipper was not found in {}.", dir.display()));
@@ -293,6 +301,7 @@ fn remove_app(dir: &Path, delete_data: bool) -> Result<(), String> {
     clear_aside(&move_aside(dir, &names)?);
     if delete_data {
         let _ = fs::remove_dir(dir);
+        forget_keys();
     }
     for link in recorded_shortcuts() {
         let _ = fs::remove_file(link);

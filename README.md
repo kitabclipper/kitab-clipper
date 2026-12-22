@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Made to be used with <a href="https://deepgram.com">Deepgram</a> and its Karim voice.</b>
+  <b>Made to be used with an online voice: Brian from <a href="https://elevenlabs.io">ElevenLabs</a>, or Karim from <a href="https://deepgram.com">Deepgram</a>.</b>
 </p>
 
 <p align="center">
@@ -27,9 +27,9 @@ You don't need to build anything or install any tools. Everything comes in one S
 2. Run it. It installs for your Windows user only, with no administrator rights, and adds a Start menu shortcut.
 3. Windows may say **"Windows protected your PC"** because the installer isn't signed yet. Click **More info**, then **Run anyway**.
 
-4. **Add a Deepgram key**, so Karim can read your videos. It takes a couple of minutes: see [Set up Karim](#set-up-karim-the-voice-this-app-is-made-for).
+4. **Add a voice key**, so Brian or Karim can read your videos. It takes a couple of minutes: see [Set up a voice](#set-up-a-voice).
 
-The picture pack, the video tools and a set of backup voices are all inside, so it also works with no key and no internet, but the videos sound best with Karim.
+The picture pack, the video tools and a set of backup voices are all inside, so it also works with no key and no internet, but the videos sound best with Brian or Karim.
 
 **Needs:** Windows 10 or 11 on a 64-bit Intel or AMD processor. Any recent laptop is enough: everything runs on the processor, no graphics card needed. There is no version for ARM laptops (Snapdragon) yet.
 
@@ -84,19 +84,32 @@ Every video shows the front and the back cover, and ends with an outro: "Get it 
 
 The app comes with 246 free pictures (public domain or CC0), each checked by hand: no people, no faces and no writing in them. They are matched to what each sentence talks about, offline. You can add your own photos and library videos too.
 
-## Set up Karim, the voice this app is made for
+## Set up a voice
 
-Kitab Clipper is built around **Karim**, a Deepgram voice who reads English with an Arabic accent. He sounds the most natural and says Islamic names best, and the app corrects the names he is known to slip on, such as Ghulam and Qadian.
+Two online voices are recommended. Add either key, or both.
+
+### Brian (ElevenLabs)
+
+A deep American narrator, chosen from samples of thirteen voices reading the same script. About 9 US cents for a 60-second video.
+
+1. Sign in at [elevenlabs.io](https://elevenlabs.io). ElevenLabs' free plan is for non-commercial use, and adding pay as you go credit does not appear to change that. For videos that promote books, use a paid plan (Starter or higher, see [ElevenLabs' prices](https://elevenlabs.io/pricing)).
+2. Open the **API Keys** page and create a key with **Text to Speech** access. Copy it.
+3. In Kitab Clipper, open **Settings**, paste it under **ElevenLabs API key** and press **Save and close**.
+
+### Karim (Deepgram)
+
+**Karim** reads English with an Arabic accent and costs less. He says Islamic names well, and the app corrects the names he is known to slip on, such as Ghulam and Qadian.
 
 1. Sign up at [console.deepgram.com](https://console.deepgram.com). New accounts get $200 of free credit with no card needed (December 2026, see [Deepgram's prices](https://deepgram.com/pricing)). At about 2 to 9 US cents a video, that is a lot of videos.
 2. There, open **Settings**, then **API Keys**, and press **Create a New API Key**. Copy it: it is shown only once.
 3. In Kitab Clipper, open **Settings**, paste it under **Deepgram API key** and press **Save and close**.
 
-Karim is now chosen for you, unless you had already picked another voice: then press **Use Karim** under the voice list.
+The new voice is chosen for you, Brian first if you add both, unless you had already picked another one. You can change it in the voice list at any time.
 
 ## Other voices
 
 - **Built-in voices**, the backup: free and offline, but less natural, and they may say names wrong.
+- **Other ElevenLabs voices:** George and Daniel, both British.
 - **Other Deepgram voices:** more accents, and Usman, who reads Urdu.
 - **Your own voice:** read from a teleprompter in the app, or use an audio file.
 - **Say it like this:** in Settings, write how a name should sound. It works for every voice, and the app offers to remake videos that say a word you changed.
@@ -107,18 +120,19 @@ Karim is now chosen for you, unless you had already picked another voice: then p
 
 ## What a video costs
 
-With Karim, a few cents. With the built-in voices, nothing. These are the costs per video, measured on real blurbs at December 2026 prices:
+With Brian or Karim, a few cents. With the built-in voices, nothing. These are the costs per video, measured on real blurbs at December 2026 prices:
 
 | | 30 seconds | 60 seconds | Full blurb |
 | --- | --- | --- | --- |
+| **Brian** (recommended) and the other ElevenLabs voices | about 5¢ | about 9¢ | about 22¢ |
 | **Karim** (recommended) and the other Deepgram Flux voices | about 2¢ | 4¢ to 5¢ | 5¢ to 9¢ |
 | Built-in voice, or your own | Free | Free | Free |
 | Deepgram's older Aura voices | about 1¢ | about 3¢ | 3¢ to 6¢ |
 | OpenAI bookcase pictures | Free after they're made | Free after they're made | Free after they're made |
 
 - **OpenAI is not charged per video.** It is only used when you press **Make bookcase pictures**: about 4¢ to 6¢ a picture, up to 12 pictures, then reused in every video.
-- **Making a video again** with Deepgram is free when the words haven't changed. Only changed sentences are paid for.
-- Both have a monthly limit in Settings, and the app stops before going over it. Prices are US cents and can change: check [Deepgram](https://deepgram.com/pricing) and [OpenAI](https://openai.com/api/pricing/).
+- **Making a video again** with ElevenLabs or Deepgram is free when the words haven't changed. Only changed sentences are paid for.
+- All three have a monthly limit in Settings, and the app stops before going over it. Prices are US cents and can change: check [ElevenLabs](https://elevenlabs.io/pricing/api), [Deepgram](https://deepgram.com/pricing) and [OpenAI](https://openai.com/api/pricing/).
 
 ## Use it from Claude
 
@@ -132,11 +146,12 @@ Kitab Clipper comes with a skill, so you can ask Claude for a video without open
 
 ## Keys
 
-**Deepgram is the one to add.** The app opens and makes videos without any keys, but it is made to be used with Karim. Keys are stored only on your computer:
+**Add ElevenLabs or Deepgram.** The app opens and makes videos without any keys, but it is made to be used with Brian or Karim. Keys are stored only on your computer, in the app's `data` folder and in Windows Credential Manager, so they are still there after an update or a new install:
 
 | Key | What it adds |
 | --- | --- |
-| **Deepgram** (recommended) | Karim, the voice the app is made for, and the other online voices. |
+| **ElevenLabs** (recommended) | Brian, George and Daniel. |
+| **Deepgram** | Karim, more accents, and Usman, who reads Urdu. |
 | Google Cloud (optional) | Looking up page counts on Google Books, and translating with your glossary followed exactly. Without it, books that aren't in English can still be translated: **Open in Google Translate** opens Google's own translation page in a window, with the title and blurb already in it. |
 | OpenAI (optional) | AI-made bookcase pictures for the opening and the table (about 4 to 6 US cents a picture, only when you ask). |
 

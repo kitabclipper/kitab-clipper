@@ -33,7 +33,7 @@ async function start() {
     $("remove-dir").textContent = dir;
     $("delete-data-row").hidden = !info.has_data;
     $("remove-note").hidden = !info.has_data;
-    if (info.has_data) $("delete-data-label").textContent = `Also delete my books, videos and recordings (${info.data_mb >= 1000 ? `${(info.data_mb / 1000).toFixed(1)} GB` : `${info.data_mb} MB`})`;
+    if (info.has_data) $("delete-data-label").textContent = `Also delete my books, videos, recordings and saved keys (${info.data_mb >= 1000 ? `${(info.data_mb / 1000).toFixed(1)} GB` : `${info.data_mb} MB`})`;
     return show("s-remove");
   }
   $("install-dir").textContent = dir;
@@ -88,7 +88,7 @@ $("done-open").addEventListener("click", async () => {
 
 $("remove-go").addEventListener("click", async () => {
   const deleting = $("delete-data").checked;
-  if (deleting && !confirm("Delete your books, videos and recordings for good? This cannot be undone.")) return;
+  if (deleting && !confirm("Delete your books, videos, recordings and saved keys for good? This cannot be undone.")) return;
   $("remove-error").hidden = true;
   $("remove-go").disabled = true;
   $("remove-go").textContent = "Removing…";

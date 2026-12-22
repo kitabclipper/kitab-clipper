@@ -20,7 +20,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<this folder>\kc.ps1" list
 1. Never change a book's title, author, blurb, price or pictures unless the person asks for that change. Never invent any of them. Show a correction before saving it.
 2. Never crop, recolour, redraw or replace a cover.
 3. A book in another language needs its English translation read and approved by the person before an English video. Do not approve it for them.
-4. Voices whose id starts with `deepgram:` cost money (about 2 to 12 US cents a video). Say so and get a yes the first time. Never raise a spending limit unless asked.
+4. Voices whose id starts with `elevenlabs:` or `deepgram:` cost money (`elevenlabs:` about 5 to 22 US cents a video, `deepgram:` about 2 to 12). Say so and get a yes the first time. Never raise a spending limit unless asked.
 5. Never ask for, read out or type an API key. Keys go in the app's Settings, entered by the person.
 6. You cannot post. Give the person the video's path and the words, or have them press Post in the app.
 7. Ask before `delete-book`. `restore-book` brings it back.
@@ -56,7 +56,7 @@ The options file (all optional):
 - `book_pictures`: `all`, or `covers` for front and back only.
 - `poem`: the saved recitation behind the voice; `poem_level` is `quiet`, `low` or `medium`.
 
-Kitab Clipper is made to be used with Deepgram's Karim voice. Unless told otherwise, use `180 deepgram:flux:karim cover gentle on en on` when `voices` lists him (rule 4 applies the first time). If he isn't listed, say that the app is made for Karim and that a Deepgram key goes in its Settings, then offer `am_michael` as the free backup. The answer's `video` is the finished file. Tell the person its `warnings`.
+Kitab Clipper is made to be used with an online voice. Unless told otherwise, use `180 elevenlabs:brian cover gentle on en on` when `voices` lists him, else the same with `deepgram:flux:karim` (rule 4 applies the first time). If neither is listed, say that the app is made for Brian or Karim and that an ElevenLabs or Deepgram key goes in its Settings, then offer `am_michael` as the free backup. The answer's `video` is the finished file. Tell the person its `warnings`.
 
 `voices` lists every voice.
 
