@@ -11,6 +11,7 @@ from typing import Callable
 from . import machine, paths
 from .book import Book, load_book
 from .captions import build_events, check_matches_script, write_ass
+from .cover_photo import flat_cover
 from .render import prepare_stock_frame, probe_duration, render_stock_video
 from .scenes import LAYOUTS, plan
 from .script import TAIL_SECONDS, WORDS_PER_SECOND, Script, build_script, length_tag, length_words
@@ -217,6 +218,7 @@ def make_video(
             pictures = stock.pick([s.text for s in rest], context, seed=f"{book_id}-{length_seconds}")
             if not pictures:
                 raise ValueError("There are no stock pictures yet. Add some under Pictures, or choose Cover only.")
+        own = [flat_cover(pic, work / f"own-{k}.jpg") for k, pic in enumerate(own)]
         frames, whole, n = [], [], 0
         own_iter, stock_iter, filmed_iter = iter(own), iter(pictures), iter(filmed)
         for seg in segments:
@@ -241,6 +243,9 @@ def make_video(
     # The picture looks above usually give it a slot already; otherwise the
     # longest shot of the book is split to show it.
     back = book.picture_paths(verify=True)[:1]
+    # A photo of the book (on a windowsill, say) is trimmed to the book itself.
+    back = [flat_cover(pic, work / "back.jpg") for pic in back]
+    front = flat_cover(book.cover_path, work / "front.jpg")
     back_warning = ""
     if not back:
         back_warning = "This book has no back cover picture, so only the front is shown. Add it in Edit details."
@@ -295,7 +300,7 @@ def make_video(
             library = library_video.make(video_len + 0.5, work / "library.mp4", seed)
         if library is None:
             library_warning = "No library picture to move behind the cover, so the blurred cover was used."
-    out = render_stock_video(book.cover_path, segments, frames, layout, sound, ass, video_len, out_file, whole, motion,
+    out = render_stock_video(front, segments, frames, layout, sound, ass, video_len, out_file, whole, motion,
                              shelf, shelves, library)
 
     background = str((table_options or {}).get("background", "blur"))

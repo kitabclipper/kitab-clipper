@@ -157,7 +157,7 @@ Kitab Clipper comes with a skill, so you can ask Claude for a video without open
 
 ## What it never does
 
-The cover, the back cover and the book's pictures are shown exactly as the store has them: never cropped, recoloured or redrawn. The title, author and blurb are read word for word, and captions match what is said.
+The cover, the back cover and the book's pictures are shown exactly as the store has them: never cropped, recoloured or redrawn. The one exception is a photo of the book, on a windowsill or against white for example: what is around the book is trimmed off and the book is straightened, so only its cover shows in the video. The saved picture stays as it was. The title, author and blurb are read word for word, and captions match what is said.
 
 <details>
 <summary><b>For developers: building from source</b></summary>
