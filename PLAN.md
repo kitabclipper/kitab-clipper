@@ -183,13 +183,13 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - Captions: Arabic-script captions use a font that has the letters (bundled Noto when present in `vendor\fonts`, else Segoe UI), stay upright, and lay out right to left, including the gold word being spoken (every caption style detects its own direction; with a fixed left-to-right setting the highlight split an Urdu line into backwards pieces). Hindi and Bengali use Nirmala UI. English captions are unchanged.
     - Each language keeps its own video (`30s-ur`), recording, voice choice, posting words and Posted ticks.
     - Not doing (English only): the Noto Urdu and Arabic fonts, and Opus-MT offline translation. No downloads made.
-12. **Installer** (replaces portable packaging; built 2026-12-09, version 1.6.0):
-    - One file, "Kitab Clipper Setup 1.6.0.exe" (448 MB), with everything inside: the app, the engine, its own Python 3.12 with only the packages it needs, FFmpeg, the CLIP and Kokoro models and the stock picture pack. Nothing is downloaded while installing, so it works offline.
+12. **Installer** (replaces portable packaging; built 2026-12-09, version 1.7.0):
+    - One file, "Kitab Clipper Setup 1.7.0.exe" (448 MB), with everything inside: the app, the engine, its own Python 3.12 with only the packages it needs, FFmpeg, the CLIP and Kokoro models and the stock picture pack. Nothing is downloaded while installing, so it works offline.
     - Installs for the current Windows user in `%LOCALAPPDATA%\Programs\Kitab Clipper` (folder can be changed), with no administrator rights. Start menu shortcut, optional desktop shortcut, and an entry in Windows Settings, Installed apps, for removing it.
     - Updating: run a newer Setup over it. The program folders are replaced whole (no old files left behind); `data\` (books, videos, recordings, settings, keys) is never touched. Setup refuses, and changes nothing, while Kitab Clipper is open or anything is using its folders (it moves the old folders aside all at once before deleting, so it can never stop halfway).
     - Removing keeps `data\` unless "Also delete my books, videos and recordings" is ticked. Only the shortcuts Setup itself made are removed, never another shortcut with the same name.
     - The app's Python ignores any other Python on the PC (its settings and packages), so another install can't break it.
-    - For several laptops: `"Kitab Clipper Setup 1.6.0.exe" --quiet [--dir <folder>] [--no-desktop] [--log <file>]`, and `"Uninstall Kitab Clipper.exe" --uninstall --quiet [--delete-data]`.
+    - For several laptops: `"Kitab Clipper Setup 1.7.0.exe" --quiet [--dir <folder>] [--no-desktop] [--log <file>]`, and `"Uninstall Kitab Clipper.exe" --uninstall --quiet [--delete-data]`.
     - Built with `tools\build_installer.py` after the release build. Uploaded to the public GitHub repo's Releases.
     - Tested: install, render a video with the installed copy, update over it, refuse while open, remove keeping data, remove deleting data.
     - Not yet: an ARM64 version (needs ARM64 Python and FFmpeg builds), and code signing (Windows SmartScreen shows "unknown publisher" the first time).
@@ -303,26 +303,26 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 - Stop, for book and list videos, ends the engine and the FFmpeg it started. Closing the app does the same. One video at a time: the other Make button and the updater wait.
 - A refused edit changes nothing, Undo works for long titles, and a deleted book takes its Posted ticks with it. A video that says an old store price says so. Posting to a second site no longer stops the first.
 
-## 29. Post to Google Drive (2027-01-01, not released)
+## 29. Post to Google Drive (2027-01-01, version 1.7.0)
 
 - Opens drive.google.com in an app window; the person signs in to Google there and the app never sees the password. The same Google sign-in serves the YouTube window.
 - The video is given to the file picker Drive opens from New, File upload. The app presses those itself (English Drive); otherwise it asks the person to, and the video still goes in. It then waits for "upload complete".
 - A posting window closed partway now says so, on every site.
 - Tested in the built app on a stand-in Drive page (the video arrives byte for byte). Needs its first real upload to confirm it on the live site.
 
-## 30. Three voices on show (2027-01-02, not released)
+## 30. Three voices on show (2027-01-02, version 1.7.0)
 
 - Brian, Karim and Michael each have a row with Play, for one book and for lists. Without its key, a voice says so and offers Add key. Every other voice, the search and Hear all the voices are under Advanced voice options. My own recording has its own button.
 - A voice chosen from the full list joins the rows. A book's own language shows that language's voices instead.
 - Choosing a voice in Hear all the voices for an Urdu video no longer replaces the English choice. Removing the Deepgram key updates Book lists too.
 
-## 31. Advanced settings switch (2027-01-02, not released)
+## 31. Advanced settings switch (2027-01-02, version 1.7.0)
 
 - One switch in Settings, off by default. Behind it: 30, 45 and 60 seconds, the looks Behind the cover and Table and scenes, book thickness, and Urdu words in an Urdu voice. To put something else behind it, mark it `data-adv` in index.html, and give it its usual value in `applyAdvanced`.
 - While it is off those choices use the usual values (full blurb, Cover only, Auto, off). What was chosen before is kept and comes back with the switch.
 - A shorter length still shows for a book that already has that video, so the video can be opened and posted.
 
-## 32. Questions that wait, and dark only (2027-01-02, not released)
+## 32. Questions that wait, and dark only (2027-01-02, version 1.7.0)
 
 - "Are you sure?" never stopped anything: Tauri's dialog plugin replaces `confirm()` with one that answers later, so the code carried on. Every question now uses `await ask(...)` from `ui/ask.js`, in the app and in Setup's remove window. Cancel has the focus. A test fails if `confirm(` comes back.
 - The app and Setup are always dark; the theme button is gone.
