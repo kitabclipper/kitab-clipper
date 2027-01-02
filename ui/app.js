@@ -934,6 +934,25 @@ const WAIT = { one: "Wait for the other video to finish", list: "Wait for the li
 function showMaking() {
   updateRenderLabel();
   updateListButton();
+  for (const stop of document.querySelectorAll(".stop-btn")) {
+    stop.hidden = !["one", "list"].includes(making());
+    stop.disabled = false;
+  }
+}
+
+// Works for the video being made, whichever tab it was started from.
+for (const stop of document.querySelectorAll(".stop-btn")) {
+  stop.addEventListener("click", async () => {
+    stop.disabled = true;
+    if (!(await invoke("stop_making"))) stop.disabled = false; // pressed before the engine had started
+  });
+}
+
+// Stopping is the person's choice, not an error.
+function showFailed(line, err) {
+  const stopped = String(err) === "Stopped.";
+  line.textContent = stopped ? "Stopped. Nothing was saved." : String(err);
+  line.classList.toggle("is-error", !stopped);
 }
 
 function updateRenderLabel() {
@@ -1031,8 +1050,7 @@ $("render-btn").addEventListener("click", async () => {
       ? `Done. Your ${lengthLabel(length)} video is ready.`
       : `Done. The ${lengthLabel(length)} video of “${book.title.value}” is ready. Open that book and length to see it.`;
   } catch (err) {
-    progress.textContent = String(err);
-    progress.classList.add("is-error");
+    showFailed(progress, err);
   } finally {
     stopTimeLeft("render-left");
     state.rendering = false;
@@ -2821,19 +2839,17 @@ $("resay-btn").addEventListener("click", async () => {
   state.rendering = true;
   showMaking();
   $("render-progress").classList.remove("is-error");
-  let message = "Done. Your video has the new sounds.";
-  let failed = false;
+  let failed = null;
   try {
     await makeAgain(book, render);
   } catch (err) {
-    message = String(err);
-    failed = true;
+    failed = err;
   }
   state.rendering = false;
   showMaking();
   await loadLibrary(book.book_id);
-  $("render-progress").textContent = message;
-  $("render-progress").classList.toggle("is-error", failed);
+  if (failed) showFailed($("render-progress"), failed);
+  else $("render-progress").textContent = "Done. Your video has the new sounds.";
 });
 
 // ---------- Start ----------
@@ -3174,8 +3190,7 @@ $("list-render").addEventListener("click", async () => {
     $("list-result").hidden = false;
     progress.textContent = "Done. Your list video is ready.";
   } catch (err) {
-    progress.textContent = String(err);
-    progress.classList.add("is-error");
+    showFailed(progress, err);
     progress.dataset.kind = "render";
   } finally {
     stopTimeLeft("list-left");

@@ -83,7 +83,10 @@
               </div>
         </div>
         <p class="fine-print" id="list-estimate">Starts with the title read over all the covers, then each book's title and the start of its blurb, and ends with every cover, its price and where to find them.</p>
-        <button type="button" class="btn btn-primary btn-wide" id="list-render" disabled>Make list video</button>
+        <div class="make-row">
+          <button type="button" class="btn btn-primary btn-wide" id="list-render" disabled>Make list video</button>
+          <button type="button" class="btn stop-btn" hidden>Stop</button>
+        </div>
         <p class="progress" id="list-progress" role="status" aria-live="polite"></p>
         <p class="fine-print" id="list-left"></p>
       </div>
@@ -364,10 +367,15 @@
             <p class="fine-print layout-note" id="outro-note"></p>
             </section>
 
-            <p class="fine-print" id="render-estimate"></p>
-            <button type="button" class="btn btn-primary btn-wide" id="render-btn">Make full-length video</button>
-            <p class="progress" id="render-progress" role="status" aria-live="polite"></p>
-            <p class="fine-print" id="render-left"></p>
+            <div class="make-bar">
+              <p class="fine-print" id="render-estimate"></p>
+              <div class="make-row">
+                <button type="button" class="btn btn-primary btn-wide" id="render-btn">Make full-length video</button>
+                <button type="button" class="btn stop-btn" hidden>Stop</button>
+              </div>
+              <p class="progress" id="render-progress" role="status" aria-live="polite"></p>
+              <p class="fine-print" id="render-left"></p>
+            </div>
           </section>
 
           <details class="history" id="history">

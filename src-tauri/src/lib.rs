@@ -7,6 +7,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
@@ -36,6 +37,38 @@ fn python_exe(root: &Path) -> PathBuf {
     }
 }
 
+/// The engine process making a video now, if any, and whether it was stopped.
+#[derive(Default)]
+struct Making(Mutex<Option<(u32, bool)>>);
+
+/// Ends the video being made, with the FFmpeg it started. The engine keeps
+/// its files in a working folder, so the video made before is untouched.
+fn stop_video(app: &AppHandle) -> bool {
+    let state = app.state::<Making>();
+    let mut making = state.0.lock().unwrap();
+    let Some((pid, stopped)) = making.as_mut() else { return false };
+    *stopped = true;
+    end_tree(*pid);
+    true
+}
+
+fn end_tree(pid: u32) {
+    let mut cmd = Command::new("taskkill");
+    cmd.args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // no console window
+    }
+    let _ = cmd.status();
+}
+
+/// False when no video has started yet.
+#[tauri::command]
+async fn stop_making(app: AppHandle) -> bool {
+    tauri::async_runtime::spawn_blocking(move || stop_video(&app)).await.unwrap_or(false)
+}
+
 fn run_engine(app: &AppHandle, args: Vec<String>, input: Option<String>) -> Result<Value, String> {
     let root = app_root()?;
     let mut cmd = Command::new(python_exe(&root));
@@ -55,7 +88,11 @@ fn run_engine(app: &AppHandle, args: Vec<String>, input: Option<String>) -> Resu
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
+    let makes_video = matches!(args.first().map(String::as_str), Some("render" | "render-again" | "render-list"));
     let mut child = cmd.spawn().map_err(|e| format!("Could not start the engine: {e}"))?;
+    if makes_video {
+        *app.state::<Making>().0.lock().unwrap() = Some((child.id(), false));
+    }
 
     if let Some(text) = input {
         let mut stdin = child.stdin.take().ok_or("engine stdin unavailable")?;
@@ -86,6 +123,9 @@ fn run_engine(app: &AppHandle, args: Vec<String>, input: Option<String>) -> Resu
 
     let _ = child.wait();
     let stderr_text = stderr_thread.join().unwrap_or_default();
+    if makes_video && let Some((_, true)) = app.state::<Making>().0.lock().unwrap().take() {
+        return Err("Stopped.".into());
+    }
 
     match last {
         Some(v) if v["ok"] == Value::Bool(true) => Ok(v["data"].clone()),
@@ -158,6 +198,7 @@ pub fn run() {
         .manage(store::PendingPrices::default())
         .manage(translate::PendingTranslation::default())
         .manage(post::PostJobs::default())
+        .manage(Making::default())
         .setup(|app| {
             // Covers and rendered videos live in data\. Only that folder is
             // readable by the window, and only for this run of the app.
@@ -167,7 +208,33 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(root.join("stock"), true)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, run_update, can_uninstall, run_uninstall, store::open_store, store::check_prices, post::open_post, translate::open_translate])
-        .run(tauri::generate_context!())
-        .expect("error while running Kitab Clipper");
+        .invoke_handler(tauri::generate_handler![engine, stop_making, run_update, can_uninstall, run_uninstall, store::open_store, store::check_prices, post::open_post, translate::open_translate])
+        .build(tauri::generate_context!())
+        .expect("error while running Kitab Clipper")
+        .run(|app, event| {
+            // Closing the app (also to update or uninstall it) ends the video being made.
+            if let tauri::RunEvent::Exit = event {
+                stop_video(app);
+            }
+        });
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ending_a_video_ends_what_it_started_too() {
+        // cmd starts ping, as the engine starts FFmpeg; ping holds the pipe open while it lives.
+        let mut child = Command::new("cmd").args(["/c", "ping -n 30 127.0.0.1"]).stdout(Stdio::piped()).spawn().unwrap();
+        let mut out = child.stdout.take().unwrap();
+        let mut first = [0u8; 8];
+        out.read_exact(&mut first).unwrap(); // ping is running
+        let started = std::time::Instant::now();
+        end_tree(child.id());
+        let mut rest = Vec::new();
+        out.read_to_end(&mut rest).unwrap();
+        child.wait().unwrap();
+        assert!(started.elapsed().as_secs() < 10);
+    }
 }
