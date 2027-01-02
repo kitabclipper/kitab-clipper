@@ -81,21 +81,6 @@ function lengthWords(n = selectedLength()) {
   return n === FULL_LENGTH ? "3 minutes" : `${n} seconds`;
 }
 
-// ---------- Theme ----------
-
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  const toggle = $("theme-toggle");
-  const dark = theme === "dark";
-  toggle.textContent = dark ? "Light theme" : "Dark theme";
-  toggle.setAttribute("aria-pressed", String(dark));
-  localStorage.setItem("kc-theme", theme);
-}
-
-$("theme-toggle").addEventListener("click", () => {
-  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-});
-
 // ---------- Library ----------
 
 async function loadLibrary(selectId) {
@@ -1312,8 +1297,9 @@ async function openGoogleTranslate(button) {
 }
 
 $("web-translate-btn").addEventListener("click", (e) => openGoogleTranslate(e.currentTarget));
-$("web-retranslate-btn").addEventListener("click", (e) => {
-  if (confirm("Open Google Translate again? When you use its translation, your corrections to the English text will be replaced.")) openGoogleTranslate(e.currentTarget);
+$("web-retranslate-btn").addEventListener("click", async (e) => {
+  const button = e.currentTarget;
+  if (await ask("Open Google Translate again? When you use its translation, your corrections to the English text will be replaced.", "Open Google Translate")) openGoogleTranslate(button);
 });
 
 tauri.event.listen("translate-text", async (e) => {
@@ -1338,8 +1324,9 @@ tauri.event.listen("translate-text", async (e) => {
   $("translation-panel").scrollIntoView({ block: "start" });
   $("translation-form").elements.title.focus();
 });
-$("retranslate-btn").addEventListener("click", (e) => {
-  if (confirm("Translate again? Your corrections to the English text will be replaced.")) translateNow(e.currentTarget);
+$("retranslate-btn").addEventListener("click", async (e) => {
+  const button = e.currentTarget;
+  if (await ask("Translate again? Your corrections to the English text will be replaced.", "Translate again")) translateNow(button);
 });
 
 function saveTranslation(button, approved) {
@@ -1873,7 +1860,7 @@ let undoName = null;
 $("delete-book-btn").addEventListener("click", async () => {
   const book = dialogState.book;
   const title = book.title.value;
-  if (!confirm(`Delete “${title}” and its videos? You can undo this straight after.`)) return;
+  if (!(await ask(`Delete “${title}” and its videos? You can undo this straight after.`, "Delete book"))) return;
   try {
     const { restore } = await engine(["delete-book", book.book_id]);
     $("add-dialog").close();
@@ -2189,7 +2176,7 @@ function pictureCard(p) {
   const remove = el("button", { type: "button", className: "btn remove", textContent: "Remove" });
   remove.setAttribute("aria-label", `Remove ${p.title || "this picture"}`);
   remove.addEventListener("click", async () => {
-    if (!confirm("Remove this picture from Kitab Clipper? The original file on your computer is not touched.")) return;
+    if (!(await ask("Remove this picture from Kitab Clipper? The original file on your computer is not touched.", "Remove picture"))) return;
     remove.disabled = true;
     try {
       state.pictures = await engine(["remove-picture", p.id]);
@@ -2448,7 +2435,7 @@ function showBookcase() {
 }
 
 async function removeBookcase(name, button) {
-  if (!confirm("Remove this bookcase picture? Books that used it get another one.")) return;
+  if (!(await ask("Remove this bookcase picture? Books that used it get another one.", "Remove picture"))) return;
   button.disabled = true;
   try {
     const { pictures } = await engine(["bookcase-remove"], JSON.stringify({ name }));
@@ -2468,7 +2455,7 @@ $("bookcase-make-btn").addEventListener("click", async () => {
   const count = Math.max(0, Math.min(s.imagegen_per_press ?? 4, (s.imagegen_max ?? 12) - pics.length));
   if (!count || bookcaseState.busy) return;
   const most = (count * (s.imagegen_cost ?? 0.06)).toFixed(2);
-  if (!confirm(`Make ${count} bookcase picture${count === 1 ? "" : "s"} with OpenAI? This costs at most $${most}, and stops early if this month's limit is reached.`)) return;
+  if (!(await ask(`Make ${count} bookcase picture${count === 1 ? "" : "s"} with OpenAI? This costs at most $${most}, and stops early if this month's limit is reached.`, `Pay and make ${count === 1 ? "it" : "them"}`))) return;
   bookcaseState.busy = true;
   showBookcase();
   $("bookcase-status").textContent = "Starting…";
@@ -2486,16 +2473,18 @@ $("bookcase-make-btn").addEventListener("click", async () => {
 });
 
 $("remove-openai-btn").addEventListener("click", async (e) => {
-  if (!confirm("Remove the saved OpenAI key? The bookcase pictures already made stay.")) return;
-  if (await saveSettings({ openai_api_key: "" }, e.currentTarget, "Removing…")) {
+  const button = e.currentTarget;
+  if (!(await ask("Remove the saved OpenAI key? The bookcase pictures already made stay.", "Remove key"))) return;
+  if (await saveSettings({ openai_api_key: "" }, button, "Removing…")) {
     showBookcase();
     $("settings-form").elements.openai_api_key.focus();
   }
 });
 
 $("remove-elevenlabs-btn").addEventListener("click", async (e) => {
-  if (!confirm("Remove the saved ElevenLabs key? The ElevenLabs voices leave the voice list until you add one again.")) return;
-  if (await saveSettings({ elevenlabs_api_key: "" }, e.currentTarget, "Removing…")) {
+  const button = e.currentTarget;
+  if (!(await ask("Remove the saved ElevenLabs key? The ElevenLabs voices leave the voice list until you add one again.", "Remove key"))) return;
+  if (await saveSettings({ elevenlabs_api_key: "" }, button, "Removing…")) {
     showKeyStatus();
     await reloadVoices();
     $("settings-form").elements.elevenlabs_api_key.focus();
@@ -2503,8 +2492,9 @@ $("remove-elevenlabs-btn").addEventListener("click", async (e) => {
 });
 
 $("remove-deepgram-btn").addEventListener("click", async (e) => {
-  if (!confirm("Remove the saved Deepgram key? The Deepgram voices leave the voice list until you add one again.")) return;
-  if (await saveSettings({ deepgram_api_key: "" }, e.currentTarget, "Removing…")) {
+  const button = e.currentTarget;
+  if (!(await ask("Remove the saved Deepgram key? The Deepgram voices leave the voice list until you add one again.", "Remove key"))) return;
+  if (await saveSettings({ deepgram_api_key: "" }, button, "Removing…")) {
     showKeyStatus();
     await reloadVoices();
     $("settings-form").elements.deepgram_api_key.focus();
@@ -2561,8 +2551,9 @@ async function saveSettings(payload, button, busy) {
 }
 
 $("remove-key-btn").addEventListener("click", async (e) => {
-  if (!confirm("Remove the saved Google key? Lookups and translation stop working until you add one again.")) return;
-  if (await saveSettings({ google_api_key: "" }, e.currentTarget, "Removing…")) {
+  const button = e.currentTarget;
+  if (!(await ask("Remove the saved Google key? Lookups and translation stop working until you add one again.", "Remove key"))) return;
+  if (await saveSettings({ google_api_key: "" }, button, "Removing…")) {
     showKeyStatus();
     $("settings-form").elements.google_api_key.focus();
   }
@@ -2772,7 +2763,7 @@ $("poem-file-btn").addEventListener("click", async () => {
 });
 
 $("poem-remove-btn").addEventListener("click", async () => {
-  if (!confirm("Remove the poem's recording from Kitab Clipper? Your own file and the videos already made stay.")) return;
+  if (!(await ask("Remove the poem's recording from Kitab Clipper? Your own file and the videos already made stay.", "Remove recording"))) return;
   $("poem-audio").pause();
   $("poem-audio").removeAttribute("src");
   try {
@@ -2793,7 +2784,7 @@ function showLibraryVideos(videos) {
     const remove = el("button", { type: "button", className: "btn btn-quiet btn-small", textContent: "Remove" });
     remove.setAttribute("aria-label", `Remove ${v.name}`);
     remove.addEventListener("click", async () => {
-      if (!confirm(`Remove ${v.name} from Kitab Clipper? Your own file stays.`)) return;
+      if (!(await ask(`Remove ${v.name} from Kitab Clipper? Your own file stays.`, "Remove video"))) return;
       try {
         showLibraryVideos((await engine(["library-videos"], JSON.stringify({ remove: v.name }))).videos);
         $("add-library-videos").focus();
@@ -2937,7 +2928,6 @@ $("resay-btn").addEventListener("click", async () => {
 
 // ---------- Start ----------
 
-applyTheme(localStorage.getItem("kc-theme") ?? "light");
 {
   const motion = localStorage.getItem("kc-motion");
   const radio = motion && document.querySelector(`input[name="motion"][value="${motion}"]`);
@@ -3035,7 +3025,7 @@ $("update-install-btn").addEventListener("click", async () => {
     showUpdateStatus("A video is being made. Wait for it to finish, then update.");
     return;
   }
-  if (!confirm(`Download Kitab Clipper ${info.latest} (${info.size_mb} MB) and install it?\n\nWhen the download is done, Kitab Clipper closes and Setup opens: press Update there. Your books, videos, recordings and settings are kept.`)) return;
+  if (!(await ask(`Download Kitab Clipper ${info.latest} (${info.size_mb} MB) and install it?\n\nWhen the download is done, Kitab Clipper closes and Setup opens: press Update there. Your books, videos, recordings and settings are kept.`, "Download and install"))) return;
   update.busy = update.installing = true;
   showMaking();
   $("update-install-btn").disabled = $("update-check-btn").disabled = true;

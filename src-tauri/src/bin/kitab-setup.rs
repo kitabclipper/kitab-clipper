@@ -422,6 +422,8 @@ fn main() {
             let title = if uninstall_mode() { "Remove Kitab Clipper" } else { "Kitab Clipper Setup" };
             WebviewWindowBuilder::new(app, "setup", WebviewUrl::App("setup.html".into()))
                 .title(title)
+                .theme(Some(tauri::Theme::Dark))
+                .background_color(tauri::window::Color(0x1c, 0x18, 0x15, 255))
                 .inner_size(620.0, 520.0)
                 .min_inner_size(480.0, 440.0)
                 .resizable(true)

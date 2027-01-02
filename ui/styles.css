@@ -4,41 +4,18 @@
   videos, calm library language (paper, ink, gilt). ENERGY 1 / RHYTHM 2 / MOTION 1.
 
   Why these choices:
-  - Paper and ink neutrals: the app is about books, so it reads like a page.
+  - Paper and ink neutrals: the app is about books.
   - Oxblood for the one primary action per screen: the colour of a cloth
     binding, strong enough to find the next step without shouting.
   - Gilt is the single accent, the same gold as the video captions, used
     only for "this is selected" so the app and the videos feel related.
   - Georgia headings match the caption typeface in the videos; Segoe UI for
     controls because it is the native Windows face on every Surface.
-  - Light by default (a library is a daylight place); dark theme is a full
-    toggle for night travel, not an afterthought.
+  - Dark only (2027-01-02): a library by lamplight.
 */
 
 :root {
-  --paper: #f5f0e6;
-  --surface: #fffdf8;
-  --ink: #2a221d;
-  --ink-soft: #5c5148;
-  --rule: #d8cdbb;
-  --primary: #7a2e2a;
-  --on-primary: #fffdf8;
-  --gilt: #8a6416;
-  --gilt-wash: #f3e6c4;
-  --warn-bg: #fbebc8;
-  --warn-ink: #5e4100;
-  --error-bg: #f7dcd8;
-  --error-ink: #6e1f1a;
-  --focus: #1f5fa8;
-
-  --serif: Georgia, "Times New Roman", serif;
-  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-
-  --radius-sm: 4px;
-  --radius-md: 8px;
-}
-
-[data-theme="dark"] {
+  color-scheme: dark;
   --paper: #1c1815;
   --surface: #26211d;
   --ink: #efe6d8;
@@ -53,6 +30,12 @@
   --error-bg: #42201d;
   --error-ink: #f5c2bc;
   --focus: #7fb2f0;
+
+  --serif: Georgia, "Times New Roman", serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
 }
 
 * { box-sizing: border-box; }
@@ -458,6 +441,8 @@ body:not(.advanced) [data-adv] { display: none !important; } /* shown by Advance
 }
 .add-dialog::backdrop { background: rgba(20, 15, 10, 0.45); }
 .add-dialog h2 { font-size: 24px; }
+.ask-dialog { width: min(460px, calc(100vw - 32px)); }
+.ask-dialog p { margin: 0 0 18px; white-space: pre-line; }
 .add-dialog form > .fine-print { margin-bottom: 18px; }
 .add-dialog form > .warnings { margin: -6px 0 18px; }
 

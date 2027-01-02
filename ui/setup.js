@@ -88,7 +88,7 @@ $("done-open").addEventListener("click", async () => {
 
 $("remove-go").addEventListener("click", async () => {
   const deleting = $("delete-data").checked;
-  if (deleting && !confirm("Delete your books, videos, recordings and saved keys for good? This cannot be undone.")) return;
+  if (deleting && !(await ask("Delete your books, videos, recordings and saved keys for good? This cannot be undone.", "Delete everything"))) return;
   $("remove-error").hidden = true;
   $("remove-go").disabled = true;
   $("remove-go").textContent = "Removing…";

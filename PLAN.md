@@ -322,6 +322,11 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 - While it is off those choices use the usual values (full blurb, Cover only, Auto, off). What was chosen before is kept and comes back with the switch.
 - A shorter length still shows for a book that already has that video, so the video can be opened and posted.
 
+## 32. Questions that wait, and dark only (2027-01-02, not released)
+
+- "Are you sure?" never stopped anything: Tauri's dialog plugin replaces `confirm()` with one that answers later, so the code carried on. Every question now uses `await ask(...)` from `ui/ask.js`, in the app and in Setup's remove window. Cancel has the focus. A test fails if `confirm(` comes back.
+- The app and Setup are always dark; the theme button is gone.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)
