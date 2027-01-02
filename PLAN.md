@@ -1,6 +1,6 @@
 # Kitab Clipper: Build Plan
 
-Internal, private project. No GitHub. Every build is delivered as a portable zip.
+Public on GitHub at `kitabclipper/kitab-clipper`. Each version is delivered as a Setup installer on its Releases page.
 
 ## 1. What it does
 Takes a book from amibookstore.us (or entered by hand), and makes a vertical TikTok video of **30, 45 or 60 seconds**. The voice reads the **title, author, page count and the store's own blurb** (trimmed, never rewritten) over the **untouched cover** and matching stock images, with word-by-word captions. Built for one person working from a laptop while traveling, so it is offline-first.

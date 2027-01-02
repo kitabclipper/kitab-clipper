@@ -44,7 +44,7 @@ The picture pack, the video tools and a set of backup voices are all inside, so 
 1. **Add a book.** Press **Get from the store**, open the book's page in the store window and press **Use this book in Kitab Clipper**. The title, blurb, price, front cover and back cover come straight from the page. You can also **Add by hand** with a photo of the cover.
 2. **Pick a length**: 30, 45 or 60 seconds, or **Full blurb**, which reads the whole blurb and is as long as the book needs (up to 3 minutes). Shorter videos leave out whole sentences from the end of the blurb, never parts of one.
 3. **Pick a look** (below), the movement and the background.
-4. **Keep the voice on Karim** (or pick another) and press **Make video** (it names the length, such as Make 30-second video). The app says about how long it will take on your computer, and counts down while it works.
+4. **Keep the voice on Brian or Karim** (or pick another) and press **Make video** (it names the length, such as Make 30-second video). The app says about how long it will take on your computer, and counts down while it works.
 5. **Post it.** **Post to TikTok**, **Instagram Reels** and **YouTube** open the site's own upload page in a window inside the app and put the video and words in for you. **Post to WhatsApp** opens WhatsApp Web: open a chat, and the video and message go into it. You sign in once, check it, and press Post or Send yourself. If a site changes its page, the video file and the words are ready to drag in and paste.
 
 **Fix the text:** the store's blurb sometimes has mistakes. Press **Fix the text** under What will be read, correct it and save. Every change is kept in the book's history.
