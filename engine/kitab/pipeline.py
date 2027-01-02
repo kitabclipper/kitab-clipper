@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import machine, paths
+from . import machine, paths, working
 from .book import Book, load_book
 from .captions import build_events, check_matches_script, write_ass
 from .cover_photo import flat_cover
@@ -83,7 +83,22 @@ def _join_audio(narration: Path, outro: Path | None, outro_at: float, out: Path)
     return out
 
 
-def make_video(
+def make_video(book_id: str, length_seconds: int, voice: Voice, *args, work_dir: Path | None = None, **choices) -> Result:
+    """Makes the video (see _make for the choices) and leaves it in the
+    book's own folder, or in `work_dir` with its working files when given (a
+    book list keeps its clips apart from the book's own videos)."""
+    if work_dir is not None:
+        return _make(book_id, length_seconds, voice, *args, work=work_dir, one_of_many=True, **choices)
+    with working.folder() as work:
+        result = _make(book_id, length_seconds, voice, *args, work=work, **choices)
+        done = paths.RENDERS / book_id / result.video.stem.removeprefix(f"{book_id}-")
+        if (work / "credits.txt").exists():
+            working.keep(work / "credits.txt", done)
+        result.video = working.keep(result.video, done)
+    return result
+
+
+def _make(
     book_id: str,
     length_seconds: int,
     voice: Voice,
@@ -96,7 +111,9 @@ def make_video(
     opening: str | None = None,  # the bookcase opening: None (off), "drawn" or "ai" (an AI bookcase picture)
     shelves_style: str = "drawn",  # the library behind On a table: "drawn" or "ai"
     table_options: dict | None = None,  # On a table: {"thickness", "low", "light"} (see tabletop.Options)
-    work_dir: Path | None = None,  # where to make it (a book list keeps its clips apart from the book's own videos)
+    *,
+    work: Path,  # where to make it
+    one_of_many: bool = False,  # a book list's clip: the next one needs the loaded models too
 ) -> Result:
     from . import outro as outro_mod
     from .render import MOTION
@@ -114,7 +131,6 @@ def make_video(
 
         book = for_voice(book, voice)
     suffix = f"-{book.language}" if native else ""
-    work = work_dir or paths.RENDERS / book_id / f"{length_tag(length_seconds)}{suffix}"
     note = (outro or {}).get("note", "").strip()
     if outro is not None and not book.link and not note and not book.price:
         outro = None  # nothing to show: no store link and no outro text
@@ -262,7 +278,7 @@ def make_video(
             frames = frames[:k] + [frames[k], back[0]] + again + frames[k + 1:]
             whole = whole[:k] + [whole[k], segments[at].kind == "back"] + [whole[k]] * len(again) + whole[k + 1:]
     drawing_started = time.monotonic()
-    if work_dir is None or machine.small():
+    if not one_of_many or machine.small():
         machine.free_models()  # the drawing needs the memory more
     on_progress("Rendering the video")
     shelf = None

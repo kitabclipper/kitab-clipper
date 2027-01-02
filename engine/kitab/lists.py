@@ -16,7 +16,7 @@ from typing import Callable
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from . import paths
+from . import paths, working
 from .book import Book, load_book
 from .render import FPS, HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, WIDTH, _run, probe_duration
 
@@ -251,7 +251,17 @@ def post_texts(books: list[Book], title: str, tags: str = "") -> dict:
 
 # ---------- the whole video ----------
 
-def make_list_video(
+def make_list_video(*args, **choices) -> ListResult:
+    """Makes the video (see _make for the choices) and leaves it in renders/lists."""
+    with working.folder() as work:
+        result = _make(*args, work=work, **choices)
+        done = paths.RENDERS / "lists" / result.video.stem
+        working.keep(work / "list.json", done)
+        result.video = working.keep(result.video, done)
+    return result
+
+
+def _make(
     book_ids: list[str],
     title: str,
     voice,
@@ -261,6 +271,8 @@ def make_list_video(
     table_options: dict | None = None,
     on_progress: Callable[[str], None] = lambda stage: None,
     tags: str = "",
+    *,
+    work: Path,
 ) -> ListResult:
     from . import outro as outro_mod
     from .pipeline import DoesNotFit, make_video
@@ -268,8 +280,6 @@ def make_list_video(
     check(book_ids, per_book)
     books = [load_book(b) for b in book_ids]  # refuses a changed cover
     title = " ".join((title or default_title(len(books))).split())
-    work = paths.RENDERS / "lists" / _slug(title)
-    work.mkdir(parents=True, exist_ok=True)
     warnings: list[str] = []
 
     on_progress("Reading the list's title")
