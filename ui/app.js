@@ -322,36 +322,63 @@ function groupVoices(voices) {
 const voiceGroup = (group, voices) => el("optgroup", { label: VOICE_GROUPS[group] ?? group },
   ...voices.map((v) => el("option", { value: v.id, textContent: v.label })));
 
-// Under the voice list: what the chosen voice costs, or which one is better,
-// with one button to get there (add a key, or switch to it).
-function adviseVoice(selectId, boxId, voices, language = "en") {
+// The voices on show, each with Play. Every other voice is in the full list
+// under "Advanced voice options"; that list holds the choice for both.
+const PICKS = [
+  { id: BRIAN, name: "Brian", key: "elevenlabs_api_key", needs: "ElevenLabs", note: "Online, about 9 US cents for a 60-second video" },
+  { id: KARIM, name: "Karim", key: "deepgram_api_key", needs: "Deepgram", note: "Online, about 2 to 9 US cents a video. Says Islamic names well" },
+  { id: DEFAULT_VOICE, name: "Michael", note: "On this computer: free, works offline, less natural" },
+];
+const PICKERS = {
+  main: { select: "voice-select", box: "voice-picks", note: "voice-play-note", more: "voice-more" },
+  list: { select: "list-voice", box: "list-voice-picks", note: "list-voice-play-note", more: "list-voice-more" },
+};
+
+function pickRows(voices, language, chosen, box) {
+  const rows = language === "en"
+    ? PICKS.map((p) => ({ ...p, missing: !voices.some((v) => v.id === p.id) }))
+    : voices.slice(0, 3).map((v) => ({ id: v.id, name: v.label, note: "" }));
+  // A voice chosen from the full list joins the others, and stays when another is picked.
+  const shown = (id) => rows.some((p) => p.id === id);
+  if (voices.some((v) => v.id === chosen) && !shown(chosen)) box.dataset.extra = chosen;
+  const extra = voices.find((v) => v.id === box.dataset.extra);
+  if (extra && !shown(extra.id)) {
+    rows.push({ id: extra.id, name: extra.label, note: language === "en" ? "May say Islamic names wrong" : "" });
+  }
+  return rows;
+}
+
+function showPicks(which, voices, language = "en") {
+  const { select: selectId, box: boxId, note, more } = PICKERS[which];
   const select = $(selectId);
   const box = $(boxId);
-  const [text, button] = box.children;
-  const best = recommendedVoice(voices);
-  box.hidden = language !== "en" || !voices.length;
-  if (RECOMMENDED.includes(select.value)) {
-    text.textContent = select.value === BRIAN
-      ? "Recommended. Brian reads online with your ElevenLabs credit: about 9 US cents for a 60-second video, 22 for a full-length one."
-      : "Recommended. Karim reads online with your Deepgram credit: about 2 to 9 US cents a video.";
-    button.hidden = true;
-    return;
-  }
-  button.hidden = false;
-  const name = best === BRIAN ? "Brian" : "Karim";
-  text.textContent = best
-    ? `${name} is recommended. Other voices work, but may say Islamic names wrong.`
-    : "Kitab Clipper is made to be used with an online voice: Brian (ElevenLabs) or Karim (Deepgram). The built-in voices are a backup: free and offline, but less natural.";
-  button.textContent = best ? `Use ${name}` : "Add a voice key";
-  button.onclick = () => {
-    if (!best) {
-      openSettings("elevenlabs_api_key");
-      return;
-    }
-    select.value = best;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    select.focus();
-  };
+  const hadFocus = box.contains(document.activeElement);
+  if (box.contains(sample.button)) stopSample();
+  const rows = pickRows(voices, language, select.value, box);
+  box.replaceChildren(...rows.map((p) => {
+    const radio = el("input", { type: "radio", name: boxId, value: p.id, checked: p.id === select.value, disabled: Boolean(p.missing) });
+    radio.addEventListener("change", () => {
+      select.value = p.id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const button = el("button", { type: "button", className: p.missing ? "btn" : "btn play-btn", textContent: p.missing ? "Add key" : "Play" });
+    button.setAttribute("aria-label", p.missing ? `Add a key for ${p.name}` : `Play ${p.name}`);
+    button.addEventListener("click", () => (p.missing ? openSettings(p.key) : playSample(p.id, button, $(note))));
+    return el("div", { className: `voice-pick${radio.checked ? " is-current" : ""}` },
+      el("label", {}, radio, el("span", {},
+        el("span", { className: "voice-name", textContent: p.name }),
+        el("span", { className: "fine-print", textContent: p.missing ? `Needs a key from ${p.needs}` : p.note }))),
+      button);
+  }));
+  if (hadFocus) box.querySelector("input:checked")?.focus();
+  $(more).hidden = voices.every((v) => rows.some((p) => p.id === v.id));
+}
+
+// After a key is added or removed: both screens read their voices again.
+async function reloadVoices() {
+  listState.voicesLoaded = false;
+  await loadVoices();
+  if (onLists()) await loadListVoices();
 }
 
 async function loadVoices() {
@@ -362,6 +389,7 @@ async function loadVoices() {
     state.voicesLanguage = language;
   } catch (err) {
     select.replaceChildren(el("option", { textContent: "Voices unavailable" }));
+    $("voice-picks").textContent = "Voices unavailable";
     $("render-progress").textContent = `The voice could not be loaded: ${err}`;
     $("render-progress").classList.add("is-error");
     return;
@@ -381,15 +409,26 @@ async function loadVoices() {
   if (!select.value) select.value = fallback;
   select.disabled = false;
   state.voiceSearch?.main();
-  adviseVoice("voice-select", "voice-advice", state.voices, language);
+  showPicks("main", state.voices, language);
   updateVideoLanguageNote();
   updateOwnVoice();
-  $("voice-play").hidden = usingOwnVoice();
 }
 
 $("voice-select").addEventListener("change", (e) => {
   localStorage.setItem(voiceKey(), e.target.value);
-  adviseVoice("voice-select", "voice-advice", state.voices ?? [], spokenLanguage());
+  stopSample();
+  $("voice-play-note").textContent = "";
+  showPicks("main", state.voices ?? [], spokenLanguage());
+});
+
+let voiceBeforeOwn = null;
+$("own-voice-pick").addEventListener("click", () => {
+  const select = $("voice-select");
+  const back = voiceBeforeOwn ?? startingVoice(state.voices ?? []);
+  if (!usingOwnVoice()) voiceBeforeOwn = select.value;
+  select.value = usingOwnVoice() ? back : "recording";
+  if (!select.value) select.value = state.voices?.[0]?.id ?? "recording";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
 });
 
 // ---------- Voice search ----------
@@ -468,9 +507,11 @@ state.voiceSearch = {
 const sample = { player: new Audio(), playing: null, button: null, token: 0, paths: {}, bookKey: null };
 
 function sampleBookKey() {
-  return `${state.selected?.book_id ?? ""}:${videoLanguage()}`;
+  return `${state.selected?.book_id ?? ""}:${sampleNative()}`;
 }
-const samplePayload = (extra = {}) => JSON.stringify({ book_id: state.selected?.book_id ?? "", native: nativeFlag(), ...extra });
+const onLists = () => !$("lists-panel").hidden;
+const sampleNative = () => !onLists() && nativeFlag(); // list videos are always in English
+const samplePayload = (extra = {}) => JSON.stringify({ book_id: state.selected?.book_id ?? "", native: sampleNative(), ...extra });
 
 function resetSampleButton() {
   if (sample.button) {
@@ -490,7 +531,7 @@ function stopSample() {
 
 sample.player.addEventListener("ended", resetSampleButton);
 
-const voiceLabel = (id) => state.voices?.find((v) => v.id === id)?.label ?? id;
+const voiceLabel = (id) => [...(state.voices ?? []), ...(listState.voices ?? [])].find((v) => v.id === id)?.label ?? id;
 
 // Plays the voice's sample, making it first if needed. Pressing the same
 // button again stops it.
@@ -541,20 +582,7 @@ async function playSample(id, button, note) {
   });
 }
 
-$("voice-play").addEventListener("click", () => playSample($("voice-select").value, $("voice-play"), $("voice-play-note")));
-$("voice-select").addEventListener("change", () => {
-  stopSample();
-  $("voice-play-note").textContent = "";
-  $("voice-play").hidden = usingOwnVoice();
-});
-
-function chooseVoice(id) {
-  $("voice-select").value = id;
-  localStorage.setItem("kc-voice", id);
-  $("voice-select").dispatchEvent(new Event("change"));
-}
-
-$("compare-voices").addEventListener("click", async () => {
+async function compareVoices(selectId, all) {
   const dialog = $("voices-dialog");
   const list = $("voices-list");
   const progress = $("voices-progress");
@@ -577,9 +605,10 @@ $("compare-voices").addEventListener("click", async () => {
   progress.textContent = "";
   $("voices-text").textContent = `Each voice reads: “${data.text}”`;
 
-  const current = $("voice-select").value;
+  const select = $(selectId);
+  const current = select.value;
   const groups = {};
-  for (const v of state.voices) (groups[v.group] ??= []).push(v);
+  for (const v of all) (groups[v.group] ??= []).push(v);
   for (const [group, voices] of Object.entries(groups)) {
     const ul = el("ul", { className: "voices-group" });
     for (const v of voices) {
@@ -594,7 +623,8 @@ $("compare-voices").addEventListener("click", async () => {
         pick.closest("li")?.classList.toggle("is-current", isCurrent);
       };
       pick.addEventListener("click", () => {
-        chooseVoice(v.id);
+        select.value = v.id;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
         for (const li of list.querySelectorAll("li")) li.dispatchEvent(new CustomEvent("voice-chosen", { detail: v.id }));
         progress.classList.remove("is-error");
         progress.textContent = `${v.label} will read your videos from now on.`;
@@ -607,7 +637,10 @@ $("compare-voices").addEventListener("click", async () => {
     list.append(el("h3", { className: "voices-heading", textContent: VOICE_GROUPS[group] ?? group }), ul);
   }
   list.querySelector(".is-current .play-btn")?.focus();
-});
+}
+
+$("compare-voices").addEventListener("click", () => compareVoices("voice-select", state.voices ?? []));
+$("list-compare-voices").addEventListener("click", () => compareVoices("list-voice", listState.voices ?? []));
 
 $("voices-close").addEventListener("click", () => $("voices-dialog").close());
 $("voices-dialog").addEventListener("close", stopSample);
@@ -649,8 +682,7 @@ const ownVoiceReady = () => !usingOwnVoice() || ["fits", "quicken"].includes(own
 async function updateOwnVoice() {
   const panel = $("own-voice");
   panel.hidden = !usingOwnVoice() || !state.selected;
-  $("compare-voices").hidden = usingOwnVoice();
-  $("voice-play").hidden = usingOwnVoice();
+  $("own-voice-pick").setAttribute("aria-pressed", String(usingOwnVoice()));
   if (panel.hidden) {
     updateRenderLabel();
     return;
@@ -2413,8 +2445,7 @@ $("remove-elevenlabs-btn").addEventListener("click", async (e) => {
   if (!confirm("Remove the saved ElevenLabs key? The ElevenLabs voices leave the voice list until you add one again.")) return;
   if (await saveSettings({ elevenlabs_api_key: "" }, e.currentTarget, "Removing…")) {
     showKeyStatus();
-    listState.voicesLoaded = false; // the list tab reads them again too
-    await loadVoices();
+    await reloadVoices();
     $("settings-form").elements.elevenlabs_api_key.focus();
   }
 });
@@ -2423,7 +2454,7 @@ $("remove-deepgram-btn").addEventListener("click", async (e) => {
   if (!confirm("Remove the saved Deepgram key? The Deepgram voices leave the voice list until you add one again.")) return;
   if (await saveSettings({ deepgram_api_key: "" }, e.currentTarget, "Removing…")) {
     showKeyStatus();
-    await loadVoices();
+    await reloadVoices();
     $("settings-form").elements.deepgram_api_key.focus();
   }
 });
@@ -2520,10 +2551,7 @@ $("settings-form").addEventListener("submit", async (e) => {
     $("settings-dialog").close();
     if ((state.settings?.say_as ?? "") !== soundsBefore) offerResay();
     updateOutroNote();
-    if (deepgram || elevenlabs) {
-      listState.voicesLoaded = false; // the list tab reads them again too
-      await loadVoices();
-    }
+    if (deepgram || elevenlabs) await reloadVoices();
     if (!$("result").hidden) loadPostTexts(true);
   }
 });
@@ -3033,6 +3061,7 @@ function showTab(id, focus = false) {
     $(panel).hidden = !on;
   }
   if (focus) $(id).focus();
+  stopSample();
   if (id === "tab-lists") loadListVoices();
 }
 
@@ -3145,8 +3174,9 @@ async function loadListVoices() {
     select.disabled = false;
     listState.voicesLoaded = true;
     state.voiceSearch?.list();
-    adviseVoice("list-voice", "list-voice-advice", voices);
+    showPicks("list", voices);
   } catch (err) {
+    $("list-voice-picks").textContent = "Voices unavailable";
     select.replaceChildren(el("option", { textContent: "Voices unavailable" }));
     $("list-progress").textContent = `The voices could not be loaded: ${err}`;
     $("list-progress").classList.add("is-error");
@@ -3156,7 +3186,9 @@ async function loadListVoices() {
 
 $("list-voice").addEventListener("change", () => {
   localStorage.setItem("kc-list-voice", $("list-voice").value);
-  adviseVoice("list-voice", "list-voice-advice", listState.voices ?? []);
+  stopSample();
+  $("list-voice-play-note").textContent = "";
+  showPicks("list", listState.voices ?? []);
 });
 
 $("list-render").addEventListener("click", async () => {

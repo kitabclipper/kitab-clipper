@@ -310,6 +310,12 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 - A posting window closed partway now says so, on every site.
 - Tested in the built app on a stand-in Drive page (the video arrives byte for byte). Needs its first real upload to confirm it on the live site.
 
+## 30. Three voices on show (2027-01-02, not released)
+
+- Brian, Karim and Michael each have a row with Play, for one book and for lists. Without its key, a voice says so and offers Add key. Every other voice, the search and Hear all the voices are under Advanced voice options. My own recording has its own button.
+- A voice chosen from the full list joins the rows. A book's own language shows that language's voices instead.
+- Choosing a voice in Hear all the voices for an Urdu video no longer replaces the English choice. Removing the Deepgram key updates Book lists too.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)

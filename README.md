@@ -104,7 +104,7 @@ A deep American narrator, chosen from samples of thirteen voices reading the sam
 2. There, open **Settings**, then **API Keys**, and press **Create a New API Key**. Copy it: it is shown only once.
 3. In Kitab Clipper, open **Settings**, paste it under **Deepgram API key** and press **Save and close**.
 
-The new voice is chosen for you, Brian first if you add both, unless you had already picked another one. You can change it in the voice list at any time.
+The new voice is chosen for you, Brian first if you add both, unless you had already picked another one. Brian, Karim and Michael, a free voice on your computer, are always on show; every other voice is under **Advanced voice options**.
 
 ## Other voices
 
@@ -115,7 +115,7 @@ The new voice is chosen for you, Brian first if you add both, unless you had alr
 - **Say it like this:** in Settings, write how a name should sound. It works for every voice, and the app offers to remake videos that say a word you changed.
 - **A poem behind the voice** (optional): choose a recording, and it plays quietly under the voice. Each video starts at a different line.
 
-![The Sound options: voice search, Urdu words in an Urdu voice, and the poem with its volume](docs/app-sound.jpg)
+![The Sound options: Brian, Karim and Michael with Play, the other voices under Advanced voice options, Urdu words in an Urdu voice, and the poem with its volume](docs/app-sound.jpg)
 
 
 ## What a video costs
