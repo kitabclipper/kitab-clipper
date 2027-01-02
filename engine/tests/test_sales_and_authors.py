@@ -1,6 +1,8 @@
 """Sale prices, the store price check, and finding the author."""
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from kitab import api, authors, google, outro
@@ -53,6 +55,9 @@ class SalePrices(LibraryTest):
         from kitab import made, paths
 
         b = self.add(price="7", origin={"from": "store", "url": "https://amibookstore.us/products/a-book"})
+        renders = mock.patch.object(paths, "RENDERS", Path(tempfile.mkdtemp()))
+        renders.start()
+        self.addCleanup(renders.stop)
         video = paths.RENDERS / b.book_id / "30s" / f"{b.book_id}-30s.mp4"
         video.parent.mkdir(parents=True)
         video.write_bytes(b"x")

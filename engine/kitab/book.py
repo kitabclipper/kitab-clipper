@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import paths
+from . import paths, safe_file
 
 # Where a value came from. Anything other than "store" or "manual" must be
 # shown to the user as a warning before rendering.
@@ -278,7 +278,7 @@ def save_book(book: Book) -> Book:
     data.pop("native", None)
     data["history"] = list(book.history)
     data["pictures"] = list(book.pictures)
-    (book.folder / "book.json").write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    safe_file.write_text(book.folder / "book.json", json.dumps(data, indent=2, ensure_ascii=False))
     return book
 
 

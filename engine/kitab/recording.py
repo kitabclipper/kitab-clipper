@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import paths
+from . import paths, safe_file
 from .book import Book
 from .script import TAIL_SECONDS, WORDS_PER_SECOND, Script, build_script, length_tag
 from .voice import Narration, Word, _spoken_weight
@@ -223,7 +223,7 @@ def save(book: Book, length: int, source: Path, outro: bool, note: str = "") -> 
         "seconds": round(len(audio) / rate, 2),
         "recorded": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    (out_dir / f"{_name(book, length)}.json").write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_file.write_text(out_dir / f"{_name(book, length)}.json", json.dumps(info, ensure_ascii=False, indent=2))
     return status(book, length, outro, note)
 
 

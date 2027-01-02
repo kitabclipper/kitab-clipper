@@ -10,14 +10,12 @@ from __future__ import annotations
 
 import html
 import json
-import os
 import re
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import kept_keys, paths
+from . import kept_keys, paths, safe_file
 from .honorifics import protected_spans
 
 SETTINGS = paths.DATA / "settings.json"
@@ -93,31 +91,12 @@ def load_settings() -> dict:
 
 def save_settings(changes: dict) -> dict:
     settings = {**load_settings(), **changes}
-    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
     if _settings_file()[1]:  # keep a damaged file to look at, rather than write over it
-        _replace(SETTINGS, SETTINGS.with_name("settings.damaged.json"))
-    # Written beside it, then swapped in whole, so closing the app or losing
-    # power halfway never leaves half a file.
-    new = SETTINGS.with_name(f"settings.{os.getpid()}.tmp")
-    new.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
-    try:
-        _replace(new, SETTINGS)
-    finally:
-        new.unlink(missing_ok=True)
+        safe_file.replace(SETTINGS, SETTINGS.with_name("settings.damaged.json"))
+    safe_file.write_text(SETTINGS, json.dumps(settings, indent=2, ensure_ascii=False))
     if SETTINGS == _APP_SETTINGS:
         kept_keys.write(settings)
     return settings
-
-
-def _replace(source, target) -> None:
-    """Windows refuses while another part of the app is reading the file, so try for a second."""
-    for wait in (0.05,) * 20:
-        try:
-            os.replace(source, target)
-            return
-        except PermissionError:
-            time.sleep(wait)
-    os.replace(source, target)
 
 
 def _say_as_text(s: dict) -> str:

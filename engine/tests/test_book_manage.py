@@ -95,6 +95,18 @@ class Manage(unittest.TestCase):
         b = load_book(self.book.book_id)
         self.assertEqual(len(b.picture_paths(verify=True)), 1)
 
+    def test_save_cut_short_keeps_the_old_record(self):
+        real = Path.write_text
+
+        def cut(path, text, *a, **k):
+            real(path, text[:200], *a, **k)
+            raise OSError("No space left on device")
+
+        with mock.patch.object(Path, "write_text", cut), self.assertRaises(OSError):
+            update_book(self.book.book_id, {"author": "Somebody Else"})
+        self.assertEqual(load_book(self.book.book_id).author.value, "An Author")
+        self.assertEqual([p.name for p in self.book.folder.glob("*.tmp")], [])
+
     def test_replaced_cover_leaves_one_cover_file(self):
         b = update_book(self.book.book_id, {}, new_cover=picture(self.src, "new.png", "red"))
         self.assertEqual(load_book(b.book_id).cover_path.read_bytes(), (self.src / "new.png").read_bytes())

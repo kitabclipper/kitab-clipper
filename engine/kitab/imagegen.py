@@ -28,7 +28,7 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 
-from . import bookcase, paths
+from . import bookcase, paths, safe_file
 
 ENDPOINT = "https://api.openai.com/v1/images/generations"
 MODEL = "gpt-image-2"
@@ -83,8 +83,7 @@ def _add(dollars: float) -> None:
     except (OSError, ValueError):
         usage = {}
     usage[_month()] = round(max(0.0, float(usage.get(_month(), 0.0)) + dollars), 4)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(usage, indent=1), encoding="utf-8")
+    safe_file.write_text(f, json.dumps(usage, indent=1))
 
 
 def monthly_limit(settings: dict) -> float:

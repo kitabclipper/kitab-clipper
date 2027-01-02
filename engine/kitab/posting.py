@@ -13,7 +13,7 @@ import json
 import re
 from datetime import datetime, timezone
 
-from . import paths
+from . import paths, safe_file
 from .book import Book, load_book
 from .script import split_sentences
 
@@ -139,8 +139,7 @@ def mark(book_id: str, length: int, site: str, posted: bool, language: str = "en
     if posted:
         log.append({"book_id": book_id, "length": length, "site": site, "language": language,
                     "when": datetime.now(timezone.utc).isoformat(timespec="seconds")})
-    _log_file().parent.mkdir(parents=True, exist_ok=True)
-    _log_file().write_text(json.dumps(log, indent=2), encoding="utf-8")
+    safe_file.write_text(_log_file(), json.dumps(log, indent=2))
     return [e for e in log if e["book_id"] == book_id]
 
 

@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import paths
+from . import paths, safe_file
 from .voice import Narration, for_voice, join_sentences
 
 PREFIX = "deepgram:"
@@ -189,8 +189,7 @@ def _add_usage(chars: int, price: float = PRICE_PER_1000) -> None:
         usage[f"{month}$"] = dollars(int(usage.get(month, 0)))
     usage[month] = max(0, int(usage.get(month, 0)) + chars)
     usage[f"{month}$"] = round(max(0.0, float(usage[f"{month}$"]) + chars / 1000 * price), 6)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(usage, indent=1), encoding="utf-8")
+    safe_file.write_text(f, json.dumps(usage, indent=1))
 
 
 def dollars(chars: int) -> float:

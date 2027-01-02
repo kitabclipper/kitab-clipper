@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import clip, paths
+from . import clip, paths, safe_file
 
 PACK_DIR = paths.ROOT / "stock" / "pack"
 OWN_DIR = paths.DATA / "stock"
@@ -137,8 +137,7 @@ def _manifest(folder: Path) -> list[dict]:
 
 
 def _save_manifest(folder: Path, pictures: list[dict]) -> None:
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "stock.json").write_text(json.dumps({"pictures": pictures}, indent=1, ensure_ascii=False), encoding="utf-8")
+    safe_file.write_text(folder / "stock.json", json.dumps({"pictures": pictures}, indent=1, ensure_ascii=False))
 
 
 def _held_back() -> set[str]:
@@ -169,8 +168,7 @@ def set_held_back(picture_id: str, held: bool) -> None:
         raise ValueError("That picture is not in Kitab Clipper any more.")
     ids = _held_back()
     ids = ids | {picture_id} if held else ids - {picture_id}
-    OWN_DIR.mkdir(parents=True, exist_ok=True)
-    HELD_BACK.write_text(json.dumps({"held_back": sorted(ids)}, indent=1), encoding="utf-8")
+    safe_file.write_text(HELD_BACK, json.dumps({"held_back": sorted(ids)}, indent=1))
 
 
 def _filename_words(path: Path) -> list[str]:

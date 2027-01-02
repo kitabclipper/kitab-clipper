@@ -10,6 +10,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from . import safe_file
+
 NAME = "made.json"
 
 
@@ -27,7 +29,7 @@ def _sounds(text: str) -> dict[str, str]:
 
 def save(video: Path, script: str, choices: dict) -> None:
     note = {"script": script, "sounds": _sounds(script), "choices": choices}
-    (video.parent / NAME).write_text(json.dumps(note, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_file.write_text(video.parent / NAME, json.dumps(note, ensure_ascii=False, indent=1))
 
 
 def load(video: Path) -> dict | None:

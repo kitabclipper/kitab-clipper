@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import paths
+from . import paths, safe_file
 from .deepgram_voice import _trim_tail
 from .voice import Narration, for_voice, join_sentences
 
@@ -95,8 +95,7 @@ def _add_usage(chars: int) -> None:
         before = 0
     usage[_month()] = max(0, before + chars)
     f = _usage_file()
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(usage, indent=1), encoding="utf-8")
+    safe_file.write_text(f, json.dumps(usage, indent=1))
 
 
 def monthly_limit(settings: dict) -> float:
