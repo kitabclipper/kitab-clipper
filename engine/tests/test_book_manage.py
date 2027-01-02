@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -63,6 +64,19 @@ class Manage(unittest.TestCase):
         self.assertEqual(restore_book(name), self.book.book_id)
         self.assertEqual(load_book(self.book.book_id).title.value, "A Book")
         self.assertTrue((paths.RENDERS / self.book.book_id).exists())
+
+    def test_undo_for_a_long_title(self):
+        title = "Aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm"  # letter 60 is a space
+        for old_style in (False, True):  # ids made earlier could end in a dash
+            b = add_book(Sourced(title), Sourced(""), Sourced(""), Sourced("A blurb."), self.src / "cover.png")
+            self.assertFalse(b.book_id.endswith("-"))
+            if old_style:
+                folder = b.folder.rename(b.folder.with_name(b.book_id + "-"))
+                b = replace(b, book_id=folder.name)
+                bookmod.save_book(b)
+            self.assertEqual(restore_book(delete_book(b.book_id)), b.book_id)
+            self.assertEqual(load_book(b.book_id).title.value, title)
+            delete_book(b.book_id)
 
     def test_refused_edit_leaves_the_cover_alone(self):
         new = picture(self.src, "new.png", "red")

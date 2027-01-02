@@ -262,7 +262,7 @@ def _sha256(path: Path) -> str:
 
 def _slug(text: str) -> str:
     slug = re.sub(r"[^\w]+", "-", text.lower()).strip("-")
-    return slug[:60] or "book"
+    return slug[:60].rstrip("-") or "book"
 
 
 def _unique_id(title: str) -> str:
@@ -521,7 +521,9 @@ def restore_book(name: str) -> str:
     bin_dir = paths.DATA / "deleted" / name
     if not (bin_dir / "book" / "book.json").is_file():
         raise ValueError("That deleted book cannot be found.")
-    book_id = name.split("--")[0]
+    # The book knows its own id; the folder's name cannot tell a dash at the
+    # end of an id from the ones before the date.
+    book_id = json.loads((bin_dir / "book" / "book.json").read_text(encoding="utf-8"))["book_id"]
     if (paths.BOOKS / book_id).exists():
         raise ValueError("A book with the same name is in the library again, so this one cannot come back here.")
     shutil.move(str(bin_dir / "book"), str(paths.BOOKS / book_id))
