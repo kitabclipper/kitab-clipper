@@ -12,9 +12,9 @@
 //! The pages get no access to the app: the windows have no permissions. The
 //! app only runs small scripts in them and reads what those scripts return.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -22,9 +22,23 @@ use serde_json::{json, Value};
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow};
 
-/// Each new request for a site replaces the one before it.
+/// The latest request for each site. A new one replaces the one before it for
+/// that site only, so TikTok keeps filling in while Instagram starts.
 #[derive(Default)]
-pub struct PostJobs(AtomicU64);
+pub struct PostJobs(Mutex<HashMap<&'static str, u64>>);
+
+impl PostJobs {
+    fn start(&self, site: &'static str) -> u64 {
+        let mut jobs = self.0.lock().unwrap();
+        let job = jobs.entry(site).or_insert(0);
+        *job += 1;
+        *job
+    }
+
+    fn is_latest(&self, site: &str, job: u64) -> bool {
+        self.0.lock().unwrap().get(site) == Some(&job)
+    }
+}
 
 const CHUNK: usize = 384 * 1024; // bytes of video per script
 
@@ -223,8 +237,8 @@ fn checked_video(video: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn superseded(app: &AppHandle, job: u64) -> bool {
-    app.state::<PostJobs>().0.load(Ordering::SeqCst) != job
+fn superseded(app: &AppHandle, site: &Site, job: u64) -> bool {
+    !app.state::<PostJobs>().is_latest(site.key, job)
 }
 
 fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, texts: Value, job: u64) {
@@ -235,7 +249,7 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
 
     // 1. Wait for the upload page (you may need to sign in first).
     loop {
-        if superseded(&app, job) {
+        if superseded(&app, site, job) {
             return;
         }
         let Some(window) = app.get_webview_window(&label) else { return };
@@ -273,7 +287,7 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
     };
     let _ = eval_wait(&window, "JSON.stringify(String((window.__kcParts = []).length))".into(), Duration::from_secs(10));
     for piece in bytes.chunks(CHUNK) {
-        if superseded(&app, job) {
+        if superseded(&app, site, job) {
             return;
         }
         let b64 = base64::engine::general_purpose::STANDARD.encode(piece);
@@ -299,7 +313,7 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
     let fill = sub(FILL).replace("__TEXTS__", &texts.to_string());
     let until = Instant::now() + Duration::from_secs(180);
     while Instant::now() < until {
-        if superseded(&app, job) {
+        if superseded(&app, site, job) {
             return;
         }
         let Some(window) = app.get_webview_window(&label) else { return };
@@ -329,7 +343,7 @@ pub async fn open_post(app: AppHandle, site_key: String, video: String, texts: V
     let site = site(&site_key)?;
     let video = checked_video(&video)?;
     let label = format!("post-{}", site.key);
-    let job = app.state::<PostJobs>().0.fetch_add(1, Ordering::SeqCst) + 1;
+    let job = app.state::<PostJobs>().start(site.key);
 
     if let Some(window) = app.get_webview_window(&label) {
         // Start again on a fresh upload page for the new video.
@@ -353,4 +367,20 @@ pub async fn open_post(app: AppHandle, site_key: String, video: String, texts: V
         run_job(app, site, label, video, texts, job);
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PostJobs;
+
+    #[test]
+    fn a_new_post_replaces_only_its_own_site() {
+        let jobs = PostJobs::default();
+        let tiktok = jobs.start("tiktok");
+        let instagram = jobs.start("instagram");
+        assert!(jobs.is_latest("tiktok", tiktok) && jobs.is_latest("instagram", instagram));
+        let again = jobs.start("tiktok");
+        assert!(!jobs.is_latest("tiktok", tiktok) && jobs.is_latest("tiktok", again));
+        assert!(jobs.is_latest("instagram", instagram));
+    }
 }
