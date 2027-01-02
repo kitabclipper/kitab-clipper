@@ -183,13 +183,13 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
     - Captions: Arabic-script captions use a font that has the letters (bundled Noto when present in `vendor\fonts`, else Segoe UI), stay upright, and lay out right to left, including the gold word being spoken (every caption style detects its own direction; with a fixed left-to-right setting the highlight split an Urdu line into backwards pieces). Hindi and Bengali use Nirmala UI. English captions are unchanged.
     - Each language keeps its own video (`30s-ur`), recording, voice choice, posting words and Posted ticks.
     - Not doing (English only): the Noto Urdu and Arabic fonts, and Opus-MT offline translation. No downloads made.
-12. **Installer** (replaces portable packaging; built 2026-12-09, version 1.5.1):
-    - One file, "Kitab Clipper Setup 1.5.1.exe" (448 MB), with everything inside: the app, the engine, its own Python 3.12 with only the packages it needs, FFmpeg, the CLIP and Kokoro models and the stock picture pack. Nothing is downloaded while installing, so it works offline.
+12. **Installer** (replaces portable packaging; built 2026-12-09, version 1.6.0):
+    - One file, "Kitab Clipper Setup 1.6.0.exe" (448 MB), with everything inside: the app, the engine, its own Python 3.12 with only the packages it needs, FFmpeg, the CLIP and Kokoro models and the stock picture pack. Nothing is downloaded while installing, so it works offline.
     - Installs for the current Windows user in `%LOCALAPPDATA%\Programs\Kitab Clipper` (folder can be changed), with no administrator rights. Start menu shortcut, optional desktop shortcut, and an entry in Windows Settings, Installed apps, for removing it.
     - Updating: run a newer Setup over it. The program folders are replaced whole (no old files left behind); `data\` (books, videos, recordings, settings, keys) is never touched. Setup refuses, and changes nothing, while Kitab Clipper is open or anything is using its folders (it moves the old folders aside all at once before deleting, so it can never stop halfway).
     - Removing keeps `data\` unless "Also delete my books, videos and recordings" is ticked. Only the shortcuts Setup itself made are removed, never another shortcut with the same name.
     - The app's Python ignores any other Python on the PC (its settings and packages), so another install can't break it.
-    - For several laptops: `"Kitab Clipper Setup 1.5.1.exe" --quiet [--dir <folder>] [--no-desktop] [--log <file>]`, and `"Uninstall Kitab Clipper.exe" --uninstall --quiet [--delete-data]`.
+    - For several laptops: `"Kitab Clipper Setup 1.6.0.exe" --quiet [--dir <folder>] [--no-desktop] [--log <file>]`, and `"Uninstall Kitab Clipper.exe" --uninstall --quiet [--delete-data]`.
     - Built with `tools\build_installer.py` after the release build. Uploaded to the public GitHub repo's Releases.
     - Tested: install, render a video with the installed copy, update over it, refuse while open, remove keeping data, remove deleting data.
     - Not yet: an ARM64 version (needs ARM64 Python and FFmpeg builds), and code signing (Windows SmartScreen shows "unknown publisher" the first time).
@@ -295,6 +295,13 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 
 - Some store pictures are photos of the book on a windowsill or against white, not flat scans, and the 3D book was drawn with the windowsill on it. `cover_photo.py` finds the book's four edges in such a photo and straightens the cover. Used for the front, the back and the book's other pictures in a video; the saved pictures are never changed.
 - When in doubt the picture is used whole, so a printed border is never cut off. Checked by eye on the store's 2,113 front and second pictures: 468 trimmed, all to the book. Some room photos are still used whole.
+
+## 28. Fixes from a full check, and a Stop button (2027-01-01, version 1.6.0)
+
+- Saving: every record (books, settings, posts, pictures, spending counts) is written to a new file and swapped in (`safe_file.py`), so a save cut short never damages it.
+- Videos are made in `data\renders\.working-*` (`working.py`), removed when done. Only the finished video leaves it, so a failed or stopped one never harms the one before.
+- Stop, for book and list videos, ends the engine and the FFmpeg it started. Closing the app does the same. One video at a time: the other Make button and the updater wait.
+- A refused edit changes nothing, Undo works for long titles, and a deleted book takes its Posted ticks with it. A video that says an old store price says so. Posting to a second site no longer stops the first.
 
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
