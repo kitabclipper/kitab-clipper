@@ -926,20 +926,31 @@ $("prompter-dialog").addEventListener("close", () => {
 
 // ---------- Render ----------
 
+// One thing at a time: two videos at once would share one progress line, and
+// an update closes the app. What is being made now, or "".
+const making = () => (state.rendering ? "one" : listState.rendering ? "list" : update.installing ? "update" : "");
+const WAIT = { one: "Wait for the other video to finish", list: "Wait for the list video to finish", update: "Wait for the update" };
+
+function showMaking() {
+  updateRenderLabel();
+  updateListButton();
+}
+
 function updateRenderLabel() {
-  $("render-btn").textContent = state.rendering
-    ? "Making the video…"
+  const now = making();
+  $("resay-btn").disabled = Boolean(now);
+  $("render-btn").textContent = now
+    ? now === "one" ? "Making the video…" : WAIT[now]
     : state.blocked
       ? "Approve the translation first"
       : !ownVoiceReady()
         ? "Record your voice first"
         : `Make ${lengthLabel()} video`;
-  $("render-btn").disabled = state.blocked || state.rendering || !ownVoiceReady();
+  $("render-btn").disabled = state.blocked || Boolean(now) || !ownVoiceReady();
 }
 
 function setBlocked(blocked) {
   state.blocked = blocked;
-  $("render-btn").disabled = blocked || state.rendering;
   updateRenderLabel();
 }
 
@@ -994,11 +1005,12 @@ function showResult(result, note) {
 
 $("render-btn").addEventListener("click", async () => {
   const book = state.selected;
-  if (!book || state.rendering) return;
+  if (!book || making()) return;
   state.rendering = true;
-  $("render-btn").disabled = true;
-  updateRenderLabel();
+  showMaking();
   const language = videoLanguage();
+  const length = selectedLength();
+  const onScreen = () => state.selected?.book_id === book.book_id && selectedLength() === length && videoLanguage() === language;
   const progress = $("render-progress");
   progress.classList.remove("is-error");
   progress.textContent = "Starting…";
@@ -1007,21 +1019,25 @@ $("render-btn").addEventListener("click", async () => {
     const motion = document.querySelector('input[name="motion"]:checked').value;
     const outro = $("outro-check").checked ? "on" : "off";
     const opening = $("opening-check").checked ? "on" : "off";
+    const request = ["render", book.book_id, String(length), $("voice-select").value, selectedLayout(), motion, outro, language, opening, JSON.stringify(tableOptions())];
     startTimeLeft("render-left", await estimateFor(renderEstimateRequest()));
-    const result = await engine(["render", book.book_id, String(selectedLength()), $("voice-select").value, selectedLayout(), motion, outro, language, opening, JSON.stringify(tableOptions())]);
-    // Refresh first so the library knows about the new video, then show it;
-    // selecting the book again resets the status line, so set "Done" last.
-    await loadLibrary(book.book_id);
-    showResult(result);
-    progress.textContent = `Done. Your ${lengthLabel()} video is ready.`;
+    const result = await engine(request);
+    // Refresh first so the library knows about the new video, then show it
+    // (unless another book or length is open by now); selecting the book
+    // again resets the status line, so set "Done" last.
+    await loadLibrary(state.selected?.book_id);
+    if (onScreen()) showResult(result);
+    progress.textContent = onScreen()
+      ? `Done. Your ${lengthLabel(length)} video is ready.`
+      : `Done. The ${lengthLabel(length)} video of “${book.title.value}” is ready. Open that book and length to see it.`;
   } catch (err) {
     progress.textContent = String(err);
     progress.classList.add("is-error");
   } finally {
     stopTimeLeft("render-left");
-    showEstimate();
     state.rendering = false;
-    setBlocked(state.blocked);
+    showEstimate();
+    showMaking();
   }
 });
 
@@ -1437,7 +1453,7 @@ const DIALOG_TEXT = {
 
 function updateLanguageNote() {
   const lang = $("language-select").value;
-  $("language-note").hidden = lang === "en";
+  $("add-language-note").hidden = lang === "en";
   const form = $("add-form");
   for (const name of ["title", "blurb"]) {
     form.elements[name].dir = RTL.has(lang) ? "rtl" : "auto";
@@ -2749,7 +2765,7 @@ async function makeAgain(book, render) {
 async function offerResay() {
   await loadLibrary(state.selected?.book_id);
   const found = state.books.flatMap((book) => (book.renders ?? []).filter((r) => r.resay?.length).map((render) => ({ book, render })));
-  if (!found.length || state.rendering || listState.rendering) return;
+  if (!found.length || making()) return;
   $("resay-list").replaceChildren(...found.map(({ book, render }, k) => {
     const box = el("input", { type: "checkbox", checked: true, value: String(k) });
     const length = render.length === FULL_LENGTH ? "full length" : `${render.length} seconds`;
@@ -2769,7 +2785,7 @@ $("resay-go").addEventListener("click", async () => {
   if (!chosen.length) return void ($("resay-progress").textContent = "Tick at least one video.");
   resay.busy = state.rendering = true;
   resay.stop = false;
-  updateRenderLabel();
+  showMaking();
   $("resay-go").hidden = true;
   $("resay-close").textContent = "Stop after this one";
   let done = 0;
@@ -2784,6 +2800,7 @@ $("resay-go").addEventListener("click", async () => {
     }
   }
   resay.busy = state.rendering = false;
+  showMaking();
   await loadLibrary(state.selected?.book_id);
   $("resay-progress").textContent = [`Made ${done} of ${chosen.length} again.`, ...problems].join(" ");
   $("resay-close").textContent = "Done";
@@ -2800,10 +2817,9 @@ $("resay-dialog").addEventListener("cancel", (e) => { if (resay.busy) e.preventD
 $("resay-btn").addEventListener("click", async () => {
   const book = state.selected;
   const render = book?.renders?.find((r) => r.length === selectedLength() && (r.language ?? "en") === videoLanguage());
-  if (!render || state.rendering) return;
+  if (!render || making()) return;
   state.rendering = true;
-  updateRenderLabel();
-  $("resay-btn").disabled = true;
+  showMaking();
   $("render-progress").classList.remove("is-error");
   let message = "Done. Your video has the new sounds.";
   let failed = false;
@@ -2814,7 +2830,7 @@ $("resay-btn").addEventListener("click", async () => {
     failed = true;
   }
   state.rendering = false;
-  $("resay-btn").disabled = false;
+  showMaking();
   await loadLibrary(book.book_id);
   $("render-progress").textContent = message;
   $("render-progress").classList.toggle("is-error", failed);
@@ -2852,7 +2868,7 @@ loadSettings().then(() => {
 // must match GitHub's checksum. Installing closes the app and opens Setup,
 // which keeps books, videos and settings.
 
-const update = { info: null, busy: false, version: null };
+const update = { info: null, busy: false, installing: false, version: null };
 
 async function currentVersion() {
   if (!update.version) {
@@ -2920,12 +2936,13 @@ $("update-bar-close").addEventListener("click", () => { $("update-bar").hidden =
 $("update-install-btn").addEventListener("click", async () => {
   const info = update.info;
   if (!info?.newer || update.busy) return;
-  if (state.rendering) {
+  if (making()) {
     showUpdateStatus("A video is being made. Wait for it to finish, then update.");
     return;
   }
   if (!confirm(`Download Kitab Clipper ${info.latest} (${info.size_mb} MB) and install it?\n\nWhen the download is done, Kitab Clipper closes and Setup opens: press Update there. Your books, videos, recordings and settings are kept.`)) return;
-  update.busy = true;
+  update.busy = update.installing = true;
+  showMaking();
   $("update-install-btn").disabled = $("update-check-btn").disabled = true;
   $("update-status").classList.remove("is-error");
   $("update-status").textContent = "Starting the download…";
@@ -2934,7 +2951,8 @@ $("update-install-btn").addEventListener("click", async () => {
     $("update-status").textContent = "Downloaded and checked. Closing Kitab Clipper and opening Setup…";
     await invoke("run_update", { path: got.path });
   } catch (err) {
-    update.busy = false;
+    update.busy = update.installing = false;
+    showMaking();
     showUpdateStatus(err);
   } finally {
     $("update-install-btn").disabled = $("update-check-btn").disabled = false;
@@ -3082,8 +3100,9 @@ function updateListButton() {
   const n = listState.chosen.length;
   const btn = $("list-render");
   const tooLong = n * listPer() + 12 > 180;
-  btn.disabled = listState.rendering || n < LIST_MIN || tooLong || !listState.voicesLoaded;
-  btn.textContent = listState.rendering ? "Making the video…" : n < LIST_MIN ? `Choose at least ${LIST_MIN} books` : `Make a video of ${n} books`;
+  const now = making();
+  btn.disabled = Boolean(now) || n < LIST_MIN || tooLong || !listState.voicesLoaded;
+  btn.textContent = now === "list" ? "Making the video…" : now ? WAIT[now] : n < LIST_MIN ? `Choose at least ${LIST_MIN} books` : `Make a video of ${n} books`;
   const progress = $("list-progress");
   if (!listState.rendering && tooLong) {
     progress.textContent = `${n} books at ${listPer()} seconds each runs past 3 minutes, the longest a Short can be. Choose fewer seconds per book.`;
@@ -3125,13 +3144,13 @@ $("list-voice").addEventListener("change", () => {
 });
 
 $("list-render").addEventListener("click", async () => {
-  if (listState.rendering) return;
+  if (making()) return;
   listState.rendering = true;
   const progress = $("list-progress");
   progress.classList.remove("is-error");
   progress.dataset.kind = "";
   progress.textContent = "Starting…";
-  updateListButton();
+  showMaking();
   try {
     startTimeLeft("list-left", await estimateFor(listEstimateRequest()));
     const result = await engine(["render-list"], JSON.stringify({
@@ -3161,7 +3180,7 @@ $("list-render").addEventListener("click", async () => {
   } finally {
     stopTimeLeft("list-left");
     listState.rendering = false;
-    updateListButton();
+    showMaking();
   }
 });
 
