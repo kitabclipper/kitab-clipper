@@ -17,7 +17,7 @@ from . import paths, safe_file
 from .book import Book, load_book
 from .script import split_sentences
 
-SITES = ("tiktok", "youtube", "instagram", "whatsapp")
+SITES = ("tiktok", "youtube", "instagram", "whatsapp", "drive")
 DEFAULT_TEMPLATE = "{title} {by} {author}\n\n{hook}\n\nFind it at {link}\n\n{tags}"
 DEFAULT_TAGS = "#books #booktok #reading #amibookstore"
 PLACEHOLDERS = ("{title}", "{by}", "{author}", "{hook}", "{link}", "{tags}")

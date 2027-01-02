@@ -111,6 +111,7 @@
           <button type="button" class="btn btn-primary list-post-btn" data-site="instagram">Post to Instagram Reels</button>
           <button type="button" class="btn btn-primary list-post-btn" data-site="whatsapp">Post to WhatsApp</button>
           <button type="button" class="btn btn-primary list-post-btn" data-site="youtube">Post to YouTube</button>
+          <button type="button" class="btn btn-primary list-post-btn" data-site="drive">Post to Google Drive</button>
         </div>
         <p class="post-status" id="list-post-status" role="status" aria-live="polite"></p>
       </div>
@@ -466,6 +467,14 @@
                   <textarea rows="6" data-field="description" data-site="youtube" spellcheck="true"></textarea>
                 </label>
                 <button type="button" class="btn btn-quiet btn-small copy-btn" data-copy="description" data-site="youtube">Copy description</button>
+              </div>
+              <div class="post-site" data-site="drive">
+                <div class="post-site-head">
+                  <button type="button" class="btn btn-primary post-btn" data-site="drive">Post to Google Drive</button>
+                  <label class="check-field posted-check"><input type="checkbox" data-site="drive"><span>Posted</span></label>
+                </div>
+                <p class="post-status" data-site="drive" role="status" aria-live="polite"></p>
+                <p class="fine-print">Uploads the video to My Drive, with nothing left to press. Only you can see it until you share it in Drive.</p>
               </div>
             </div>
             <p class="fine-print">Edit the words here before pressing Post; what you see is what goes in. If a site changes its page and filling in stops working, use Copy and Show in folder to post by hand.</p>

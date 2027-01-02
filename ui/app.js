@@ -127,8 +127,8 @@ async function loadLibrary(selectId) {
   if (next) selectBook(next.book_id);
 }
 
-const POST_SITES = ["tiktok", "instagram", "whatsapp", "youtube"];
-const SITE_NAMES = { tiktok: "TikTok", instagram: "Instagram", whatsapp: "WhatsApp", youtube: "YouTube" };
+const POST_SITES = ["tiktok", "instagram", "whatsapp", "youtube", "drive"];
+const SITE_NAMES = { tiktok: "TikTok", instagram: "Instagram", whatsapp: "WhatsApp", youtube: "YouTube", drive: "Google Drive" };
 
 // "Posted to TikTok and YouTube" under a book in the library, from any length.
 function postedLine(book) {
@@ -3213,7 +3213,7 @@ for (const button of document.querySelectorAll(".list-post-btn")) {
     if (!video) return;
     const texts = site === "youtube"
       ? { title: $("list-yt-title").value.trim(), description: $("list-yt-description").value.trim() }
-      : { caption: $("list-caption").value.trim() };
+      : site === "drive" ? {} : { caption: $("list-caption").value.trim() };
     if (Object.values(texts).some((t) => !t)) {
       status.textContent = site === "youtube" ? "Write a YouTube title and description first." : "Write a caption first.";
       status.classList.add("is-error");

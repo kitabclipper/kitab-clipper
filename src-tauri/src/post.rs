@@ -1,12 +1,13 @@
 //! Posting windows: TikTok's, Instagram's and YouTube's own upload pages, and
-//! WhatsApp Web, inside the app.
+//! WhatsApp Web, inside the app. Google Drive too, where the video is only stored.
 //!
 //! You sign in on the site itself; Kitab Clipper never sees or stores a
 //! password. Once the upload page is ready, the app hands the video to the
 //! page's own file picker and fills in the caption (TikTok, Instagram) or the
 //! title and description (YouTube). On Instagram the app also presses Create,
 //! Post and Next for you, never Share. On WhatsApp you open the chat, and the
-//! app puts the video and message in it, never pressing Send. Posting, scheduling and every other choice stay on
+//! app puts the video and message in it, never pressing Send. On Google Drive the
+//! app does the whole upload, since nobody else can see it there. Posting, scheduling and every other choice stay on
 //! the site, and you press Post yourself.
 //!
 //! The pages get no access to the app: the windows have no permissions. The
@@ -48,7 +49,7 @@ struct Site {
     upload: &'static str,
 }
 
-const SITES: [Site; 4] = [
+const SITES: [Site; 5] = [
     Site { key: "tiktok", name: "TikTok", upload: "https://www.tiktok.com/tiktokstudio/upload?from=upload" },
     Site { key: "youtube", name: "YouTube", upload: "https://www.youtube.com/upload" },
     // Instagram has no upload address: the app opens its Create box (a video
@@ -56,6 +57,7 @@ const SITES: [Site; 4] = [
     Site { key: "instagram", name: "Instagram", upload: "https://www.instagram.com/" },
     // WhatsApp has no upload page: the video goes into the chat you open.
     Site { key: "whatsapp", name: "WhatsApp", upload: "https://web.whatsapp.com/" },
+    Site { key: "drive", name: "Google Drive", upload: "https://drive.google.com/drive/my-drive" },
 ];
 
 /// Finds the upload page's file picker, and the text boxes once the video
@@ -66,6 +68,11 @@ const PROBE: &str = r##"
   if (site === "whatsapp") {
     const okHost = location.hostname === "web.whatsapp.com";
     return JSON.stringify({ okHost, file: okHost && !!document.querySelector('#main footer [contenteditable="true"]') });
+  }
+  if (site === "drive") {
+    // Signed out, Google shows another address.
+    const okHost = location.hostname === "drive.google.com" && location.pathname.startsWith("/drive/");
+    return JSON.stringify({ okHost, file: okHost && document.readyState === "complete" });
   }
   const okHost = site === "tiktok"
     ? /(^|\.)tiktok\.com$/.test(location.hostname)
@@ -201,6 +208,87 @@ const FILL: &str = r##"
 })()
 "##;
 
+/// Google Drive has no file picker on the page: it makes one when New, then File
+/// upload is pressed, and opens it. This gives that picker the video instead,
+/// whoever presses, and presses for the person while it can find the buttons.
+/// Run again and again; returns a JSON string.
+const DRIVE: &str = r##"
+(() => {
+  try {
+    if (window.__kcGiven) return JSON.stringify({ given: true, done: /\buploads? complete\b/i.test(document.body.innerText) });
+    if (!window.__kcFile) {
+      const file = new File(window.__kcParts ?? [], "__NAME__", { type: "video/mp4" });
+      if (file.size !== __SIZE__) return JSON.stringify({ error: "the page was changed before the video was in" });
+      delete window.__kcParts;
+      window.__kcFile = file;
+      const open = HTMLInputElement.prototype.click;
+      const give = (input) => {
+        const dt = new DataTransfer();
+        dt.items.add(window.__kcFile);
+        window.__kcGiven = true;
+        window.__kcFile = null;
+        input.files = dt.files;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const wanted = (el) => window.__kcFile && el instanceof HTMLInputElement && el.type === "file" && !el.webkitdirectory;
+      HTMLInputElement.prototype.click = function () { return wanted(this) ? give(this) : open.call(this); };
+      document.addEventListener("click", (e) => { if (wanted(e.target)) { e.preventDefault(); give(e.target); } }, true);
+    }
+    const tries = (window.__kcTries = (window.__kcTries ?? 0) + 1);
+    if (tries <= 8) {
+      const seen = (e) => e.getClientRects().length;
+      const named = (e, re) => re.test(e.textContent.trim()) || re.test(e.getAttribute("aria-label") ?? "");
+      const press = (e) => {
+        for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+          e.dispatchEvent(new (t.startsWith("pointer") ? PointerEvent : MouseEvent)(t, { bubbles: true, cancelable: true, view: window }));
+        }
+      };
+      const upload = [...document.querySelectorAll('[role="menuitem"]')].find((e) => seen(e) && named(e, /^file upload/i));
+      const create = [...document.querySelectorAll('button, [role="button"]')].find((e) => seen(e) && named(e, /^new$/i));
+      if (upload) press(upload);
+      else if (create && create.getAttribute("aria-expanded") !== "true") press(create);
+    }
+    return JSON.stringify({ given: !!window.__kcGiven, tries });
+  } catch (e) {
+    return JSON.stringify({ error: String(e) });
+  }
+})()
+"##;
+
+/// Uploads the video already handed to the page, and says when Drive has it.
+fn drive_upload(app: &AppHandle, site: &Site, label: &str, script: &str, job: u64) {
+    let until = Instant::now() + Duration::from_secs(60 * 60);
+    let (mut said_open, mut said_given) = (false, false);
+    while Instant::now() < until {
+        if superseded(app, site, job) {
+            return;
+        }
+        let Some(window) = app.get_webview_window(label) else { return closed(app, site) };
+        if let Some(r) = eval_json(&window, script.to_string()) {
+            if let Some(why) = r["error"].as_str() {
+                return status(app, site, "error", &format!("The video could not be uploaded ({why}). Press Post again, or drag it into the Google Drive window: press Show in folder."));
+            }
+            if r["done"] == true {
+                return status(app, site, "done", "The video is in your Google Drive, in My Drive.");
+            }
+            if r["given"] == true && !said_given {
+                status(app, site, "filling", "Uploading. Keep the Google Drive window open until it says the upload is complete. If Drive asks about a file with the same name, choose there.");
+                said_given = true;
+            } else if r["given"] != true && r["tries"].as_u64().unwrap_or(0) > 8 && !said_open {
+                status(app, site, "waiting", "In the Google Drive window, press New, then File upload. The video goes in by itself.");
+                said_open = true;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1000));
+    }
+    status(app, site, "partial", "Drive did not say the upload was complete. Check the Google Drive window.");
+}
+
+fn closed(app: &AppHandle, site: &Site) {
+    status(app, site, "error", &format!("The {} window was closed before this was done. Press Post again to start over.", site.name));
+}
+
 fn site(key: &str) -> Result<&'static Site, String> {
     SITES.iter().find(|s| s.key == key).ok_or_else(|| format!("unknown site {key}"))
 }
@@ -252,7 +340,7 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
         if superseded(&app, site, job) {
             return;
         }
-        let Some(window) = app.get_webview_window(&label) else { return };
+        let Some(window) = app.get_webview_window(&label) else { return closed(&app, site) };
         if started.elapsed() > Duration::from_secs(20 * 60) {
             status(&app, site, "error", if site.key == "whatsapp" { "No chat was opened within 20 minutes. Press Post again to retry." } else { "The upload page did not open within 20 minutes. Press Post again to retry." });
             return;
@@ -280,7 +368,7 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
 
     // 2. Hand over the video, a piece at a time.
     status(&app, site, "attaching", "Putting the video in…");
-    let Some(window) = app.get_webview_window(&label) else { return };
+    let Some(window) = app.get_webview_window(&label) else { return closed(&app, site) };
     let bytes = match std::fs::read(&video) {
         Ok(b) => b,
         Err(e) => return status(&app, site, "error", &format!("The video could not be read: {e}")),
@@ -299,6 +387,10 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
         }
     }
     let name = video.file_name().and_then(|n| n.to_str()).unwrap_or("video.mp4").replace('"', "");
+    if site.key == "drive" {
+        let script = DRIVE.replace("__NAME__", &name).replace("__SIZE__", &bytes.len().to_string());
+        return drive_upload(&app, site, &label, &script, job);
+    }
     let attach = sub(ATTACH).replace("__NAME__", &name).replace("__SIZE__", &bytes.len().to_string());
     match eval_wait(&window, attach, Duration::from_secs(30)) {
         Some(r) if r == "ok" => {}
@@ -316,7 +408,7 @@ fn run_job(app: AppHandle, site: &'static Site, label: String, video: PathBuf, t
         if superseded(&app, site, job) {
             return;
         }
-        let Some(window) = app.get_webview_window(&label) else { return };
+        let Some(window) = app.get_webview_window(&label) else { return closed(&app, site) };
         if let Some(r) = eval_json(&window, fill.clone()) {
             if r["ready"] == true {
                 let all = match site.key {

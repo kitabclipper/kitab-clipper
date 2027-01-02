@@ -303,6 +303,13 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 - Stop, for book and list videos, ends the engine and the FFmpeg it started. Closing the app does the same. One video at a time: the other Make button and the updater wait.
 - A refused edit changes nothing, Undo works for long titles, and a deleted book takes its Posted ticks with it. A video that says an old store price says so. Posting to a second site no longer stops the first.
 
+## 29. Post to Google Drive (2027-01-01, not released)
+
+- Opens drive.google.com in an app window; the person signs in to Google there and the app never sees the password. The same Google sign-in serves the YouTube window.
+- The video is given to the file picker Drive opens from New, File upload. The app presses those itself (English Drive); otherwise it asks the person to, and the video still goes in. It then waits for "upload complete".
+- A posting window closed partway now says so, on every site.
+- Tested in the built app on a stand-in Drive page (the video arrives byte for byte). Needs its first real upload to confirm it on the live site.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)
