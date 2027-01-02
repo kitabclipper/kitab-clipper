@@ -1,5 +1,6 @@
 """Deleting and restoring books, and editing a book's own pictures."""
 
+import shutil
 import tempfile
 import unittest
 from dataclasses import replace
@@ -64,6 +65,21 @@ class Manage(unittest.TestCase):
         self.assertEqual(restore_book(name), self.book.book_id)
         self.assertEqual(load_book(self.book.book_id).title.value, "A Book")
         self.assertTrue((paths.RENDERS / self.book.book_id).exists())
+
+    def test_posted_ticks_go_and_come_back_with_the_book(self):
+        from kitab import posting
+
+        other = add_book(Sourced("Other"), Sourced(""), Sourced(""), Sourced("A blurb."), self.src / "cover.png")
+        posting.mark(other.book_id, 30, "youtube", True)
+        posting.mark(self.book.book_id, 30, "tiktok", True)
+        name = delete_book(self.book.book_id)
+        again = add_book(Sourced("A Book"), Sourced(""), Sourced(""), Sourced("A blurb."), self.src / "cover.png")
+        self.assertEqual(again.book_id, self.book.book_id)
+        self.assertEqual(posting.for_book(again.book_id), [])
+        shutil.rmtree(again.folder)
+        restore_book(name)
+        self.assertEqual([e["site"] for e in posting.for_book(self.book.book_id)], ["tiktok"])
+        self.assertEqual(len(posting.for_book(other.book_id)), 1)
 
     def test_undo_for_a_long_title(self):
         title = "Aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm"  # letter 60 is a space

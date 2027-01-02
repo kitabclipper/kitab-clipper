@@ -143,5 +143,20 @@ def mark(book_id: str, length: int, site: str, posted: bool, language: str = "en
     return [e for e in log if e["book_id"] == book_id]
 
 
+def take_out(book_id: str) -> list[dict]:
+    """Removes a deleted book's entries, so a new book with its name starts
+    with none. Returns them for put_back."""
+    log = load_log()
+    taken = [e for e in log if e["book_id"] == book_id]
+    if taken:
+        safe_file.write_text(_log_file(), json.dumps([e for e in log if e["book_id"] != book_id], indent=2))
+    return taken
+
+
+def put_back(entries: list[dict]) -> None:
+    if entries:
+        safe_file.write_text(_log_file(), json.dumps(load_log() + entries, indent=2))
+
+
 def for_book(book_id: str) -> list[dict]:
     return [e for e in load_log() if e["book_id"] == book_id]

@@ -511,6 +511,9 @@ def delete_book(book_id: str) -> str:
     renders = paths.RENDERS / book_id
     if renders.exists():
         shutil.move(str(renders), str(bin_dir / "renders"))
+    from . import posting
+
+    safe_file.write_text(bin_dir / "posted.json", json.dumps(posting.take_out(book_id), indent=2))
     return bin_dir.name
 
 
@@ -529,6 +532,10 @@ def restore_book(name: str) -> str:
     shutil.move(str(bin_dir / "book"), str(paths.BOOKS / book_id))
     if (bin_dir / "renders").exists() and not (paths.RENDERS / book_id).exists():
         shutil.move(str(bin_dir / "renders"), str(paths.RENDERS / book_id))
+    if (bin_dir / "posted.json").is_file():
+        from . import posting
+
+        posting.put_back(json.loads((bin_dir / "posted.json").read_text(encoding="utf-8")))
     shutil.rmtree(bin_dir, ignore_errors=True)
     return book_id
 
