@@ -165,7 +165,8 @@ body:not(.advanced) [data-adv] { display: none !important; } /* shown by Advance
 .book-item .a { color: var(--ink-soft); font-size: 13px; }
 .book-item.broken .a { color: var(--error-ink); }
 
-.workspace { overflow-y: auto; scroll-padding-bottom: 150px; padding: 28px 32px 48px; outline: none; }
+/* relative: keeps the visually hidden inputs and labels inside, so they never make the window scroll. */
+.workspace { position: relative; overflow-y: auto; scroll-padding-bottom: 150px; padding: 28px 32px 48px; outline: none; }
 
 /* ---------- Empty and error states ---------- */
 

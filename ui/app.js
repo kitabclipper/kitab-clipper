@@ -1159,6 +1159,16 @@ for (const button of document.querySelectorAll(".post-btn")) {
   });
 }
 
+let askingToClose = false;
+
+// The main window was closed while a posting window is open.
+tauri.event.listen("close-asked", async () => {
+  if (askingToClose) return;
+  askingToClose = true;
+  if (await ask("A posting window is still open. If your video hasn't finished uploading there, closing Kitab Clipper stops it.", "Close Kitab Clipper")) await tauri.core.invoke("quit");
+  askingToClose = false;
+});
+
 tauri.event.listen("post-status", (e) => {
   const { site, step, message } = e.payload;
   const status = listState.postingSites.has(site) ? $("list-post-status") : postStatus(site);

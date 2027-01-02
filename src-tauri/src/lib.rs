@@ -37,6 +37,9 @@ fn python_exe(root: &Path) -> PathBuf {
     }
 }
 
+/// Held while a window is looked for and opened, so two quick presses can't open it twice.
+pub(crate) static OPENING: Mutex<()> = Mutex::new(());
+
 /// The engine process making a video now, if any, and whether it was stopped.
 #[derive(Default)]
 struct Making(Mutex<Option<(u32, bool)>>);
@@ -189,6 +192,27 @@ fn run_uninstall(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Closes the app, once the person has said yes to "close-asked".
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+/// Closing the main window closes the app, whatever else is open. A site's
+/// own upload can't be seen from here, so while a posting window is open the
+/// main window asks first ("close-asked").
+fn main_window_closing(app: &AppHandle, api: &tauri::CloseRequestApi) {
+    if !app.webview_windows().keys().any(|label| label.starts_with("post-")) {
+        return app.exit(0);
+    }
+    api.prevent_close();
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    let _ = app.emit_to("main", "close-asked", ());
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -208,7 +232,12 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(root.join("stock"), true)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine, stop_making, run_update, can_uninstall, run_uninstall, store::open_store, store::check_prices, post::open_post, translate::open_translate])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event && window.label() == "main" {
+                main_window_closing(window.app_handle(), api);
+            }
+        })
+        .invoke_handler(tauri::generate_handler![engine, quit, stop_making, run_update, can_uninstall, run_uninstall, store::open_store, store::check_prices, post::open_post, translate::open_translate])
         .build(tauri::generate_context!())
         .expect("error while running Kitab Clipper")
         .run(|app, event| {

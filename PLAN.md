@@ -327,6 +327,13 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 - "Are you sure?" never stopped anything: Tauri's dialog plugin replaces `confirm()` with one that answers later, so the code carried on. Every question now uses `await ask(...)` from `ui/ask.js`, in the app and in Setup's remove window. Cancel has the focus. A test fails if `confirm(` comes back.
 - The app and Setup are always dark; the theme button is gone.
 
+## 33. Closing, Check prices and a second scrollbar (2027-01-02, not released)
+
+- Closing the main window closes the whole app. While a posting window is open it asks first, because the app can't see whether the site is still uploading.
+- Each price check has its own hidden window, so a new check never trips over one still closing. A check's two-minute limit only ends that check, never a newer one.
+- Two quick presses open one store, Translate or posting window, not two.
+- The update and Undo bars no longer give the window a second scrollbar.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)

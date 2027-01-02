@@ -437,6 +437,7 @@ pub async fn open_post(app: AppHandle, site_key: String, video: String, texts: V
     let label = format!("post-{}", site.key);
     let job = app.state::<PostJobs>().start(site.key);
 
+    let _one = crate::OPENING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(window) = app.get_webview_window(&label) {
         // Start again on a fresh upload page for the new video.
         let _ = window.navigate(site.upload.parse().unwrap());

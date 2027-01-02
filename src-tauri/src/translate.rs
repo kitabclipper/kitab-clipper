@@ -150,6 +150,7 @@ pub async fn open_translate(app: AppHandle, book_id: String, source: String, tex
         *pending.code.lock().unwrap() = None;
     }
 
+    let _one = crate::OPENING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(window) = app.get_webview_window(LABEL) {
         window.navigate(url).map_err(|e| e.to_string())?;
         let _ = window.unminimize();

@@ -158,10 +158,28 @@ const PRICES_SCRIPT: &str = r##"
 })();
 "##;
 
-const PRICES_LABEL: &str = "prices";
+/// Each check has a window of its own (this, then its one-time code): the one
+/// before can take a moment to close, and two can't share a name.
+const PRICES_LABEL: &str = "prices-";
 
+/// The check under way: its one-time code and the books to look for.
 #[derive(Default)]
 pub struct PendingPrices(Mutex<Option<(String, Vec<String>)>>);
+
+impl PendingPrices {
+    /// Ends the check with this code. False when it is over already, or a newer one has started.
+    fn finish(&self, code: &str) -> bool {
+        self.0.lock().unwrap().take_if(|(current, _)| current == code).is_some()
+    }
+}
+
+fn close_price_windows(app: &AppHandle) {
+    for (label, window) in app.webview_windows() {
+        if label.starts_with(PRICES_LABEL) {
+            let _ = window.close();
+        }
+    }
+}
 
 /// Checks the store's prices for the library's books in a hidden window, and
 /// sends what it read to the main window as "store-prices".
@@ -174,13 +192,12 @@ pub async fn check_prices(app: AppHandle, handles: Vec<String>) -> Result<(), St
     if handles.is_empty() {
         return Err("No books from the store to check.".into());
     }
-    if let Some(old) = app.get_webview_window(PRICES_LABEL) {
-        let _ = old.close();
-    }
+    close_price_windows(&app);
     let code = new_code();
-    *app.state::<PendingPrices>().0.lock().unwrap() = Some((code, handles));
+    let label = format!("{PRICES_LABEL}{code}");
+    *app.state::<PendingPrices>().0.lock().unwrap() = Some((code.clone(), handles));
     let nav_app = app.clone();
-    let window = WebviewWindowBuilder::new(&app, PRICES_LABEL, WebviewUrl::External(HOME.parse().unwrap()))
+    WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(HOME.parse().unwrap()))
         .title("Checking prices")
         .visible(false)
         .on_navigation(move |url| {
@@ -208,15 +225,11 @@ pub async fn check_prices(app: AppHandle, handles: Vec<String>) -> Result<(), St
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         std::thread::sleep(std::time::Duration::from_secs(120));
-        let still = app2.state::<PendingPrices>().0.lock().unwrap().take();
-        if still.is_some() {
+        if app2.state::<PendingPrices>().finish(&code) {
             let _ = app2.emit_to("main", "store-prices", serde_json::json!({ "error": "The store did not answer. Try again later." }));
-            if let Some(w) = app2.get_webview_window(PRICES_LABEL) {
-                let _ = w.close();
-            }
+            close_price_windows(&app2);
         }
     });
-    let _ = window;
     Ok(())
 }
 
@@ -225,14 +238,9 @@ fn prices_bridge(app: &AppHandle, url: &Url) {
         return;
     }
     let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-    {
-        let state = app.state::<PendingPrices>();
-        let mut pending = state.0.lock().unwrap();
-        // Only the answer to the check this side started counts.
-        match pending.as_ref() {
-            Some((code, _)) if query.get("n") == Some(code) => *pending = None,
-            _ => return,
-        }
+    // Only the answer to the check this side started counts.
+    if !query.get("n").is_some_and(|code| app.state::<PendingPrices>().finish(code)) {
+        return;
     }
     let value = query
         .get("d")
@@ -241,9 +249,7 @@ fn prices_bridge(app: &AppHandle, url: &Url) {
     let _ = app.emit_to("main", "store-prices", value);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Some(w) = app.get_webview_window(PRICES_LABEL) {
-            let _ = w.close();
-        }
+        close_price_windows(&app);
     });
 }
 
@@ -298,6 +304,7 @@ fn bridge(app: &AppHandle, url: &Url) {
 
 #[tauri::command]
 pub async fn open_store(app: AppHandle) -> Result<(), String> {
+    let _one = crate::OPENING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.unminimize();
         return window.set_focus().map_err(|e| e.to_string());
@@ -329,4 +336,18 @@ pub async fn open_store(app: AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PendingPrices;
+
+    #[test]
+    fn an_old_price_check_never_ends_a_newer_one() {
+        let pending = PendingPrices::default();
+        *pending.0.lock().unwrap() = Some(("new".into(), vec![]));
+        assert!(!pending.finish("old")); // the old check's two minutes are up, or its answer came late
+        assert!(pending.finish("new"));
+        assert!(!pending.finish("new"));
+    }
 }
