@@ -66,6 +66,7 @@ def _book_json(book: Book) -> dict:
             p = paths.RENDERS / book.book_id / f"{tag}{suffix}" / f"{book.book_id}-{tag}{suffix}.mp4"
             if p.exists():
                 renders.append({"length": n, "language": language, "path": str(p), "stale": p.stat().st_mtime < edited,
+                                "old_price": made.old_price(p, book),
                                 "resay": made.changed_words(p, _spoken_text(book, language))})
     from . import posting
 

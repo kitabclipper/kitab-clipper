@@ -46,6 +46,31 @@ class SalePrices(LibraryTest):
         book = load_book(out["on_sale"][0]["book_id"], check_cover=False)
         self.assertEqual(book.was_price, "$7.00")
 
+    def test_video_with_an_old_price_is_marked(self):
+        import os
+        import time
+
+        from kitab import made, paths
+
+        b = self.add(price="7", origin={"from": "store", "url": "https://amibookstore.us/products/a-book"})
+        video = paths.RENDERS / b.book_id / "30s" / f"{b.book_id}-30s.mp4"
+        video.parent.mkdir(parents=True)
+        video.write_bytes(b"x")
+        os.utime(video, (time.time() - 60,) * 2)
+        mark = lambda: [r["old_price"] for r in api._book_json(load_book(b.book_id))["renders"]]
+        self.assertEqual(mark(), [""])
+        set_store_prices(b.book_id, "5.00", "7.00")
+        self.assertEqual(mark(), ["$7.00"])
+        set_store_prices(b.book_id, "7.00", "")  # back to what the video says
+        self.assertEqual(mark(), [""])
+        set_store_prices(b.book_id, "9.00", "")
+        made.save(video, "", {"outro": "off"})  # no outro, so no price in it
+        self.assertEqual(mark(), [""])
+        made.save(video, "", {"outro": "on"})
+        self.assertEqual(mark(), ["$7.00"])
+        os.utime(video, (time.time() + 60,) * 2)  # made again
+        self.assertEqual(mark(), [""])
+
     def test_outro_shows_and_says_the_sale(self):
         self.assertEqual(outro.spoken_lines("https://amibookstore.us/x", "", False, "$7.00", "$10.00"),
                          ["On sale for 7 dollars, down from 10 dollars, at amibookstore dot u s."])

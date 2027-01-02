@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 NAME = "made.json"
@@ -34,6 +35,22 @@ def load(video: Path) -> dict | None:
         return json.loads((video.parent / NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def old_price(video: Path, book) -> str:
+    """The price this video gives when the store has changed it since, as
+    "$7.00" or "$7.00, was $10.00"; "" when it is still right. (A price typed
+    by hand counts as an edit of the book instead.)"""
+    if ((load(video) or {}).get("choices") or {}).get("outro") == "off":
+        return ""  # only the outro gives the price
+    made_at = video.stat().st_mtime
+    for h in book.history:
+        if h.get("change") == "price from the store" and datetime.fromisoformat(h["at"]).timestamp() > made_at:
+            then = (h.get("old", ""), h.get("was_old", ""))
+            if not then[0] or then == (book.price, book.was_price):
+                return ""
+            return f"{then[0]}, was {then[1]}" if then[1] else then[0]
+    return ""
 
 
 def changed_words(video: Path, text: str) -> list[str]:

@@ -957,6 +957,7 @@ function showExistingRender() {
   const existing = book?.renders?.find((r) => r.length === selectedLength() && (r.language ?? "en") === videoLanguage());
   if (existing) {
     const warnings = existing.stale ? ["Made before your last edit. Make it again to use the new details."] : [];
+    if (existing.old_price) warnings.push(`This video gives an old price (${existing.old_price}). The store now says ${book.price}${book.was_price ? `, was ${book.was_price}` : ""}. Make it again before posting it.`);
     showResult({ video: existing.path, warnings, seconds: null }, "Made earlier.");
     showResay(existing);
   } else {
@@ -1784,8 +1785,10 @@ tauri.event.listen("store-prices", async (e) => {
     const changed = result.changed.filter((c) => !result.on_sale.some((b) => b.book_id === c.book_id));
     if (changed.length) parts.push(`New price: ${changed.map((c) => `${c.title} ${c.old || "none"} to ${c.price}`).join("; ")}.`);
     if (result.missing.length) parts.push(`${result.missing.length} no longer in the store.`);
-    status.textContent = parts.length ? parts.join(" ") : "Prices checked: no changes and no sales.";
     if (result.changed.length) await loadLibrary(state.selected?.book_id);
+    const old = state.books.filter((b) => b.renders?.some((r) => r.old_price)).map((b) => b.title.value);
+    if (old.length) parts.push(`Videos that still give an old price: ${old.join("; ")}. Make them again before posting.`);
+    status.textContent = parts.length ? parts.join(" ") : "Prices checked: no changes and no sales.";
   } catch (err) {
     status.textContent = `Prices could not be checked: ${err}`;
   } finally {
