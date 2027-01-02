@@ -64,6 +64,33 @@ class Manage(unittest.TestCase):
         self.assertEqual(load_book(self.book.book_id).title.value, "A Book")
         self.assertTrue((paths.RENDERS / self.book.book_id).exists())
 
+    def test_refused_edit_leaves_the_cover_alone(self):
+        new = picture(self.src, "new.png", "red")
+        for changes in ({"store_url": "amibookstore.us/x"}, {"price": "free"}, {"price": "7", "was_price": "5"}):
+            with self.assertRaises(ValueError):
+                update_book(self.book.book_id, changes, new_cover=new, pictures=[{"path": str(new)}])
+        b = load_book(self.book.book_id)  # refuses a changed cover
+        self.assertEqual(b.cover_sha256, self.book.cover_sha256)
+        self.assertEqual(len(b.picture_paths(verify=True)), 1)
+        self.assertEqual(sorted(p.name for p in b.folder.rglob("*.png")), ["1.png", "cover.png"])
+
+    def test_failed_save_leaves_the_old_book(self):
+        new = picture(self.src, "new.png", "red")
+        with mock.patch.object(bookmod, "save_book", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            update_book(self.book.book_id, {}, new_cover=new, pictures=[])
+        b = load_book(self.book.book_id)
+        self.assertEqual(len(b.picture_paths(verify=True)), 1)
+
+    def test_replaced_cover_leaves_one_cover_file(self):
+        b = update_book(self.book.book_id, {}, new_cover=picture(self.src, "new.png", "red"))
+        self.assertEqual(load_book(b.book_id).cover_path.read_bytes(), (self.src / "new.png").read_bytes())
+        self.assertEqual(len(list(b.folder.glob("cover*"))), 1)
+
+    def test_refused_add_leaves_no_folder(self):
+        with self.assertRaises(ValueError):
+            add_book(Sourced("Priced"), Sourced(""), Sourced(""), Sourced("A blurb."), self.src / "cover.png", price="free")
+        self.assertFalse((paths.BOOKS / "priced").exists())
+
     def test_restore_refuses_odd_names(self):
         for bad in ("..", "../books", "a\\b"):
             with self.assertRaises(ValueError):

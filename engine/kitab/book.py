@@ -283,9 +283,13 @@ def save_book(book: Book) -> Book:
 
 
 def _copy_cover(source: Path, folder: Path) -> tuple[str, str]:
+    """Never writes over a cover already there: the old one stays good until
+    the book is saved with the new one."""
     if not source.is_file():
         raise ValueError(f"Cover file not found: {source}")
-    name = "cover" + source.suffix.lower()
+    name, n = "cover" + source.suffix.lower(), 2
+    while (folder / name).exists():
+        name, n = f"cover-{n}{source.suffix.lower()}", n + 1
     shutil.copyfile(source, folder / name)
     return name, _sha256(folder / name)
 
@@ -312,6 +316,7 @@ def add_book(
         raise ValueError(f"Unsupported language {language!r}")
     if not cover_source.is_file():
         raise ValueError(f"Cover file not found: {cover_source}")
+    price, was_price = normalize_price(price), sale_price_before(price, was_price)
 
     book_id = _unique_id(title.value)
     folder = paths.BOOKS / book_id
@@ -337,8 +342,8 @@ def add_book(
         cover_sha256=digest,
         history=({"at": _now(), "change": "added", **(origin or {})},),
         pictures=tuple(own),
-        price=normalize_price(price),
-        was_price=sale_price_before(price, was_price),
+        price=price,
+        was_price=was_price,
     )
     return save_book(book)
 
@@ -382,14 +387,6 @@ def update_book(
         updates["language"] = language
         history.append({"at": at, "change": "edited", "field": "language", "old": book.language, "new": language})
 
-    if new_cover is not None:
-        old_file = book.cover_path
-        cover_file, digest = _copy_cover(new_cover, book.folder)
-        if old_file.name != cover_file and old_file.exists():
-            old_file.unlink()
-        updates["cover_file"], updates["cover_sha256"] = cover_file, digest
-        history.append({"at": at, "change": "cover replaced", "old": book.cover_sha256, "new": digest})
-
     if "store_url" in changes:
         url = str(changes["store_url"]).strip()
         if url and not re.match(r"^https?://[^\s/]+\.[^\s]+$", url):
@@ -410,22 +407,47 @@ def update_book(
             updates["was_price"] = was
             history.append({"at": at, "change": "edited", "field": "price before the sale", "old": book.was_price, "new": was})
 
-    if pictures is not None:
-        kept = _set_pictures(book, pictures)
-        if kept != list(book.pictures):
-            updates["pictures"] = tuple(kept)
-            history.append({"at": at, "change": "pictures changed", "old": len(book.pictures), "new": len(kept)})
+    # Everything typed is checked by now. New files go in beside the old ones,
+    # which are removed only once the book is saved without them.
+    added: list[Path] = []
+    gone: list[Path] = []
+    try:
+        if new_cover is not None:
+            cover_file, digest = _copy_cover(new_cover, book.folder)
+            added.append(book.folder / cover_file)
+            gone.append(book.cover_path)
+            updates["cover_file"], updates["cover_sha256"] = cover_file, digest
+            history.append({"at": at, "change": "cover replaced", "old": book.cover_sha256, "new": digest})
 
-    if not updates:
-        return book
+        if pictures is not None:
+            kept = _set_pictures(book, pictures, added, gone)
+            if kept != list(book.pictures):
+                updates["pictures"] = tuple(kept)
+                history.append({"at": at, "change": "pictures changed", "old": len(book.pictures), "new": len(kept)})
 
-    # A translation describes the old text; once the original changes it no
-    # longer matches, so it has to be redone and approved again.
-    if book.translation and ({"title", "blurb", "language"} & updates.keys()):
-        updates["translation"] = None
-        history.append({"at": at, "change": "translation cleared", "reason": "original text changed"})
+        if not updates:
+            return book
 
-    return save_book(replace(book, **updates, history=tuple(history), edited_at=at))
+        # A translation describes the old text; once the original changes it no
+        # longer matches, so it has to be redone and approved again.
+        if book.translation and ({"title", "blurb", "language"} & updates.keys()):
+            updates["translation"] = None
+            history.append({"at": at, "change": "translation cleared", "reason": "original text changed"})
+
+        saved = save_book(replace(book, **updates, history=tuple(history), edited_at=at))
+    except BaseException:
+        _remove(added)
+        raise
+    _remove(gone)
+    return saved
+
+
+def _remove(files: list[Path]) -> None:
+    for f in files:
+        try:
+            f.unlink(missing_ok=True)
+        except OSError:
+            pass  # open somewhere else: a spare file is harmless
 
 
 def set_google_value(book_id: str, name: str, value: str, volume_id: str) -> Book:
@@ -446,11 +468,12 @@ def set_translation(book_id: str, translation: Translation, note: str) -> Book:
     return save_book(replace(book, translation=translation, history=tuple(history), edited_at=at))
 
 
-def _set_pictures(book: Book, wanted: list[dict]) -> list[dict]:
+def _set_pictures(book: Book, wanted: list[dict], added: list[Path], gone: list[Path]) -> list[dict]:
     """The book's own pictures as the person left them in the form, in their
     order. Ones already in the book are kept as they are; new files are
-    copied in byte for byte; ones taken out are removed from the book's
-    folder (the person's original files elsewhere are never touched)."""
+    copied in byte for byte (and listed in `added`); ones taken out are
+    listed in `gone`, to remove from the book's folder once it is saved (the
+    person's original files elsewhere are never touched)."""
     current = {str((book.folder / pic["file"]).resolve()): pic for pic in book.pictures}
     out: list[dict] = []
     used = {pic["file"] for pic in book.pictures}
@@ -468,10 +491,10 @@ def _set_pictures(book: Book, wanted: list[dict]) -> list[dict]:
         name = f"pictures/{n}{src.suffix.lower()}"
         used.add(name)
         (book.folder / "pictures").mkdir(exist_ok=True)
+        added.append(book.folder / name)
         shutil.copyfile(src, book.folder / name)
         out.append({"file": name, "sha256": _sha256(book.folder / name), "size": (book.folder / name).stat().st_size, "url": str(item.get("url", ""))})
-    for gone in current.values():
-        (book.folder / gone["file"]).unlink(missing_ok=True)
+    gone += [book.folder / pic["file"] for pic in current.values()]
     return out
 
 
