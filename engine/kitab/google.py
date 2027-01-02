@@ -115,6 +115,7 @@ def public_settings() -> dict:
         "glossary": s.get("glossary", ""),
         "outro_text": s.get("outro_text", ""),
         "outro_spoken": bool(s.get("outro_spoken", False)),
+        "advanced": bool(s.get("advanced", False)),
         "check_updates": bool(s.get("check_updates", True)),
         **_imagegen_public(s),
         "post_template": s.get("post_template", ""),

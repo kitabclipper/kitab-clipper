@@ -316,6 +316,12 @@ Updates: Settings, Update from file (keeps `data\`), or unzip and copy `data\` a
 - A voice chosen from the full list joins the rows. A book's own language shows that language's voices instead.
 - Choosing a voice in Hear all the voices for an Urdu video no longer replaces the English choice. Removing the Deepgram key updates Book lists too.
 
+## 31. Advanced settings switch (2027-01-02, not released)
+
+- One switch in Settings, off by default. Behind it: 30, 45 and 60 seconds, the looks Behind the cover and Table and scenes, book thickness, and Urdu words in an Urdu voice. To put something else behind it, mark it `data-adv` in index.html, and give it its usual value in `applyAdvanced`.
+- While it is off those choices use the usual values (full blurb, Cover only, Auto, off). What was chosen before is kept and comes back with the switch.
+- A shorter length still shows for a book that already has that video, so the video can be opened and posted.
+
 ## 16. Open items
 - Store: page counts are not on the store; Open Library (no key) could fill them from the ISBN where one exists
 - Real app logo: done in 1.0.4 (crimson cover with gold-foil "KC", drawn by tools\make_logo.py)

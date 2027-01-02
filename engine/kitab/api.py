@@ -388,6 +388,8 @@ def cmd_settings_set(payload: dict) -> dict:
         changes["outro_text"] = str(payload["outro_text"]).strip()[:200]
     if "outro_spoken" in payload:
         changes["outro_spoken"] = bool(payload["outro_spoken"])
+    if "advanced" in payload:
+        changes["advanced"] = bool(payload["advanced"])
     if "check_updates" in payload:
         changes["check_updates"] = bool(payload["check_updates"])
     if "deepgram_api_key" in payload:

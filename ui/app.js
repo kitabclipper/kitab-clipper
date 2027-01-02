@@ -173,6 +173,7 @@ function selectBook(id) {
   const book = state.books.find((b) => b.book_id === id);
   if (!book) return;
   state.selected = book;
+  showLengths();
   showLanguageChoice(book);
   if (state.voicesLanguage !== undefined && state.voicesLanguage !== spokenLanguage()) loadVoices();
   updateOutroNote();
@@ -2025,6 +2026,45 @@ const LAYOUT_NOTES = {
 
 // Looks that need stock pictures; Cover only and On a table do not.
 const NEEDS_PICTURES = new Set(["behind", "scenes", "tablescenes"]);
+// ---------- Advanced settings (a switch in Settings, off by default) ----------
+// Anything marked data-adv in index.html shows only while the switch is on.
+// While it is off those choices go back to the usual ones, so nothing hidden
+// changes a video; what was chosen before is kept and returns with the switch.
+
+const advanced = () => document.body.classList.contains("advanced");
+const pick = (name, value) => {
+  const radio = document.querySelector(`input[name="${name}"][value="${value}"]`);
+  if (radio) radio.checked = true;
+};
+
+// A shorter length also shows for a book that already has that video, so it can still be opened.
+function showLengths() {
+  for (const radio of document.querySelectorAll('input[name="length"]')) {
+    const length = Number(radio.value);
+    radio.closest("label").hidden = !advanced() && length !== FULL_LENGTH && !state.selected?.renders?.some((r) => r.length === length);
+    if (radio.checked && radio.closest("label").hidden) pick("length", FULL_LENGTH);
+  }
+  $("length-note").hidden = selectedLength() !== FULL_LENGTH;
+}
+
+function applyAdvanced() {
+  document.body.classList.toggle("advanced", Boolean(state.settings?.advanced));
+  pick("layout", localStorage.getItem("kc-layout"));
+  restoreTableOptions();
+  if (!advanced()) {
+    if (document.querySelector('input[name="layout"]:checked').closest("[data-adv]")) pick("layout", "cover");
+    pick("thickness", "auto");
+    $("urdu-words").checked = false;
+  }
+  showLengths();
+  updateLayoutNote();
+  updateOwnVoice();
+  if (!state.selected) return;
+  refreshPreview();
+  showExistingRender();
+  showEstimate();
+}
+
 // Looks with the book on the table, which show the table options.
 const ON_TABLE = new Set(["table", "tablescenes"]);
 
@@ -2048,7 +2088,7 @@ function updateLayoutNote() {
     ? "Moving library: a warm library slides slowly behind the table, as if the room turns round the book."
     : "Moving library: slow shots inside a library, changing every few seconds, behind the cover.";
   $("layout-note").textContent = LAYOUT_NOTES[selectedLayout()] +
-    (total === 0 ? " No stock pictures yet: add some under Pictures to use Behind the cover, Full scenes and Table and scenes." : "");
+    (total === 0 ? " No stock pictures yet: add some under Pictures to use the looks with scenes." : "");
 }
 
 for (const radio of document.querySelectorAll('input[name="layout"]')) {
@@ -2075,16 +2115,28 @@ function tableOptions() {
 }
 
 for (const input of document.querySelectorAll('#table-options input, #background-options input, #book-pictures-options input, #urdu-words, #stock-options input, #poem-levels input')) {
-  input.addEventListener("change", () => localStorage.setItem("kc-table", JSON.stringify(tableOptions())));
+  input.addEventListener("change", saveTableOptions);
+}
+
+function savedTableOptions() {
+  try {
+    return JSON.parse(localStorage.getItem("kc-table") || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveTableOptions() {
+  const now = tableOptions();
+  if (!advanced()) {
+    const { thickness, urdu_words } = savedTableOptions(); // hidden now: keep what was chosen
+    Object.assign(now, { thickness, urdu_words });
+  }
+  localStorage.setItem("kc-table", JSON.stringify(now));
 }
 
 function restoreTableOptions() {
-  let saved = {};
-  try {
-    saved = JSON.parse(localStorage.getItem("kc-table") || "{}") || {};
-  } catch {
-    saved = {};
-  }
+  const saved = savedTableOptions();
   const radio = document.querySelector(`input[name="thickness"][value="${saved.thickness}"]`);
   if (radio) radio.checked = true;
   $("table-low").checked = saved.low === true;
@@ -2474,6 +2526,7 @@ async function openSettings(field) {
   $("settings-form").elements.outro_spoken.checked = Boolean(state.settings?.outro_spoken);
   $("settings-form").elements.post_template.value = state.settings?.post_template ?? "";
   $("settings-form").elements.post_tags.value = state.settings?.post_tags ?? "";
+  $("settings-form").elements.advanced.checked = Boolean(state.settings?.advanced);
   $("settings-form").elements.check_updates.checked = state.settings?.check_updates ?? true;
   $("settings-form").elements.bookcase_style.value = state.settings?.bookcase_style ?? "drawn";
   showBookcase();
@@ -2523,6 +2576,7 @@ $("settings-form").addEventListener("submit", async (e) => {
     say_as: form.say_as.value,
     outro_text: form.outro_text.value,
     outro_spoken: form.outro_spoken.checked,
+    advanced: form.advanced.checked,
     check_updates: form.check_updates.checked,
     post_template: form.post_template.value,
     post_tags: form.post_tags.value,
@@ -2549,6 +2603,7 @@ $("settings-form").addEventListener("submit", async (e) => {
   const soundsBefore = state.settings?.say_as ?? "";
   if (await saveSettings(payload, $("settings-save"), "Saving…")) {
     $("settings-dialog").close();
+    if (advanced() !== Boolean(state.settings?.advanced)) applyAdvanced();
     if ((state.settings?.say_as ?? "") !== soundsBefore) offerResay();
     updateOutroNote();
     if (deepgram || elevenlabs) await reloadVoices();
@@ -2683,7 +2738,7 @@ function showPoem(wanted = $("poem-check").checked) {
 
 function savePoemChoice() {
   localStorage.setItem("kc-poem", $("poem-check").checked ? "on" : "off");
-  localStorage.setItem("kc-table", JSON.stringify(tableOptions()));
+  saveTableOptions();
 }
 
 async function loadPoem() {
@@ -2884,11 +2939,6 @@ $("resay-btn").addEventListener("click", async () => {
 
 applyTheme(localStorage.getItem("kc-theme") ?? "light");
 {
-  const saved = localStorage.getItem("kc-layout");
-  const radio = saved && document.querySelector(`input[name="layout"][value="${saved}"]`);
-  if (radio) radio.checked = true;
-}
-{
   const motion = localStorage.getItem("kc-motion");
   const radio = motion && document.querySelector(`input[name="motion"][value="${motion}"]`);
   if (radio) radio.checked = true;
@@ -2900,6 +2950,7 @@ loadPictures();
 loadPoem();
 loadLibraryVideos();
 loadSettings().then(() => {
+  applyAdvanced();
   updateOutroNote();
   if (state.settings?.check_updates ?? true) checkForUpdates(true);
   // Sales come and go: the store's prices are checked when the app opens,

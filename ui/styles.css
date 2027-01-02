@@ -78,6 +78,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 [hidden] { display: none !important; }
+body:not(.advanced) [data-adv] { display: none !important; } /* shown by Advanced settings */
 
 .muted, .fine-print { color: var(--ink-soft); }
 ::placeholder { color: var(--ink-soft); opacity: 1; }
