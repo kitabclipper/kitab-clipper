@@ -51,7 +51,7 @@ def outro_reserve(book: Book, outro: bool, note: str) -> float:
     read out, so it always takes its shortest length."""
     from . import outro as outro_mod
 
-    if not outro or not (book.link or note.strip()):
+    if not outro or not (book.link or note.strip() or book.price):
         return 0.0
     return outro_mod.GAP_BEFORE + outro_mod.MIN_SECONDS - TAIL_SECONDS
 

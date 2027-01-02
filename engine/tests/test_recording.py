@@ -83,6 +83,14 @@ class Takes(unittest.TestCase):
         with self.assertRaises(ValueError):
             recording.narration(book, 30, False, "", self.take.with_name("n.wav"))
 
+    def test_room_is_kept_for_an_outro_with_only_a_price(self):
+        self.assertEqual(recording.outro_reserve(self.book, True, ""), 0.0)  # nothing to show
+        b = update_book(self.book.book_id, {"price": "7"})
+        room = recording.outro_reserve(b, True, "")
+        self.assertGreater(room, 0)
+        self.assertEqual(room, recording.outro_reserve(self.book, True, "A line of my own"))
+        self.assertEqual(recording.outro_reserve(b, False, ""), 0.0)
+
     def test_too_long_take_is_refused(self):
         sf.write(self.take, tone(40.0), RATE)
         info = recording.save(self.book, 30, self.take, outro=False)
